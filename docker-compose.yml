@@ -25,17 +25,19 @@ services:
     image: postgis/postgis:16-3.4
     container_name: atlas-postgres
     restart: unless-stopped
+    env_file:
+      - .env
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-rootl_atlas}
       POSTGRES_USER: ${POSTGRES_USER:-atlas}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atlas_secret_change_in_prod}
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
       - ./infra/postgres/indexes.sql:/docker-entrypoint-initdb.d/02_indexes.sql:ro
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     networks:
       - atlas-net
     healthcheck:
@@ -64,6 +66,8 @@ services:
     image: pgsty/silo:RELEASE.2026-09-03T13-18-01Z
     container_name: atlas-minio
     restart: unless-stopped
+    env_file:
+      - .env
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-${MINIO_ACCESS_KEY:-atlasadmin}}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-${MINIO_SECRET_KEY:-atlasadmin}}
@@ -85,6 +89,8 @@ services:
   minio-init:
     image: pgsty/mc:RELEASE.2026-09-13T00-00-00Z
     container_name: atlas-minio-init
+    env_file:
+      - .env
     depends_on:
       minio:
         condition: service_healthy
@@ -92,11 +98,11 @@ services:
       - atlas-net
     entrypoint: >
       /bin/sh -c "
-        mc alias set local http://minio:9000 ${MINIO_ROOT_USER:-${MINIO_ACCESS_KEY:-atlasadmin}} ${MINIO_ROOT_PASSWORD:-${MINIO_SECRET_KEY:-atlasadmin}};
-        mc mb --ignore-existing local/atlas-bronze;
-        mc mb --ignore-existing local/atlas-silver;
-        mc mb --ignore-existing local/atlas-gold;
-        mc anonymous set public local/atlas-gold;
+        mc alias set local http://${MINIO_ENDPOINT:-minio:9000} ${MINIO_ROOT_USER:-${MINIO_ACCESS_KEY:-atlasadmin}} ${MINIO_ROOT_PASSWORD:-${MINIO_SECRET_KEY:-atlasadmin}};
+        mc mb --ignore-existing local/${MINIO_BUCKET_BRONZE:-atlas-bronze};
+        mc mb --ignore-existing local/${MINIO_BUCKET_SILVER:-atlas-silver};
+        mc mb --ignore-existing local/${MINIO_BUCKET_GOLD:-atlas-gold};
+        mc anonymous set public local/${MINIO_BUCKET_GOLD:-atlas-gold};
         echo 'Buckets inicializados.';
       "
     restart: on-failure
@@ -132,17 +138,31 @@ services:
       dockerfile: Dockerfile
     container_name: atlas-prefect-worker
     restart: unless-stopped
+    env_file:
+      - .env
     environment:
-      PREFECT_API_URL: http://prefect:4200/api
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-atlas}:${POSTGRES_PASSWORD:-123456}@postgres:5432/${POSTGRES_DB:-rootl_atlas}
-      MINIO_ENDPOINT: minio:9000
+      PREFECT_API_URL: ${PREFECT_API_URL:-http://prefect:4200/api}
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-rootl_atlas}
+      POSTGRES_USER: ${POSTGRES_USER:-atlas}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atlas_secret_change_in_prod}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-atlas}:${POSTGRES_PASSWORD:-atlas_secret_change_in_prod}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-rootl_atlas}}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-${MINIO_ROOT_USER:-atlasadmin}}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-${MINIO_ROOT_PASSWORD:-atlasadmin}}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-${MINIO_ACCESS_KEY:-atlasadmin}}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-${MINIO_SECRET_KEY:-atlasadmin}}
-      LAKEHOUSE_PATH: /data
+      MINIO_BUCKET_BRONZE: ${MINIO_BUCKET_BRONZE:-atlas-bronze}
+      MINIO_BUCKET_SILVER: ${MINIO_BUCKET_SILVER:-atlas-silver}
+      MINIO_BUCKET_GOLD: ${MINIO_BUCKET_GOLD:-atlas-gold}
+      MINIO_SECURE: ${MINIO_SECURE:-false}
+      LAKEHOUSE_PATH: ${LAKEHOUSE_PATH:-/data}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      TERRITORY_STATE: ${TERRITORY_STATE:-MT}
+      TERRITORY_STATE_IBGE_CODE: ${TERRITORY_STATE_IBGE_CODE:-51}
     volumes:
-      - lakehouse_data:/data
+      - lakehouse_data:${LAKEHOUSE_PATH:-/data}
       - ./pipeline:/app
     depends_on:
       postgres:
@@ -165,17 +185,31 @@ services:
     build:
       context: ./pipeline
       dockerfile: Dockerfile
+    env_file:
+      - .env
     environment:
-      PREFECT_API_URL: http://prefect:4200/api
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-atlas}:${POSTGRES_PASSWORD:-123456}@postgres:5432/${POSTGRES_DB:-rootl_atlas}
-      MINIO_ENDPOINT: minio:9000
+      PREFECT_API_URL: ${PREFECT_API_URL:-http://prefect:4200/api}
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-rootl_atlas}
+      POSTGRES_USER: ${POSTGRES_USER:-atlas}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atlas_secret_change_in_prod}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-atlas}:${POSTGRES_PASSWORD:-atlas_secret_change_in_prod}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-rootl_atlas}}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-${MINIO_ROOT_USER:-atlasadmin}}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-${MINIO_ROOT_PASSWORD:-atlasadmin}}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-${MINIO_ACCESS_KEY:-atlasadmin}}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-${MINIO_SECRET_KEY:-atlasadmin}}
-      LAKEHOUSE_PATH: /data
+      MINIO_BUCKET_BRONZE: ${MINIO_BUCKET_BRONZE:-atlas-bronze}
+      MINIO_BUCKET_SILVER: ${MINIO_BUCKET_SILVER:-atlas-silver}
+      MINIO_BUCKET_GOLD: ${MINIO_BUCKET_GOLD:-atlas-gold}
+      MINIO_SECURE: ${MINIO_SECURE:-false}
+      LAKEHOUSE_PATH: ${LAKEHOUSE_PATH:-/data}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      TERRITORY_STATE: ${TERRITORY_STATE:-MT}
+      TERRITORY_STATE_IBGE_CODE: ${TERRITORY_STATE_IBGE_CODE:-51}
     volumes:
-      - lakehouse_data:/data
+      - lakehouse_data:${LAKEHOUSE_PATH:-/data}
       - ./pipeline:/app
     depends_on:
       postgres:
@@ -196,21 +230,32 @@ services:
       dockerfile: Dockerfile
     container_name: atlas-api
     restart: unless-stopped
+    env_file:
+      - .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-atlas}:${POSTGRES_PASSWORD:-123456}@postgres:5432/${POSTGRES_DB:-rootl_atlas}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-rootl_atlas}
+      POSTGRES_USER: ${POSTGRES_USER:-atlas}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atlas_secret_change_in_prod}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-atlas}:${POSTGRES_PASSWORD:-atlas_secret_change_in_prod}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-rootl_atlas}}
+      API_HOST: ${API_HOST:-0.0.0.0}
+      API_PORT: ${API_PORT:-8000}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      TERRITORY_STATE: ${TERRITORY_STATE:-MT}
+      TERRITORY_STATE_IBGE_CODE: ${TERRITORY_STATE_IBGE_CODE:-51}
     volumes:
       - ./api:/app
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:${API_PORT:-8000}"
     depends_on:
       postgres:
         condition: service_healthy
     networks:
       - atlas-net
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD-SHELL", "curl -f http://localhost:$${API_PORT:-8000}/health"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -222,10 +267,16 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+        VITE_MAP_STYLE: ${VITE_MAP_STYLE:-https://demotiles.maplibre.org/style.json}
     container_name: atlas-frontend
     restart: unless-stopped
+    env_file:
+      - .env
     environment:
-      VITE_API_BASE_URL: http://localhost:8000
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+      VITE_MAP_STYLE: ${VITE_MAP_STYLE:-https://demotiles.maplibre.org/style.json}
     volumes:
       - ./frontend:/app
       - /app/node_modules
