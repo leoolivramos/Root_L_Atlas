@@ -3,6 +3,7 @@ api/main.py — Aplicação FastAPI Principal do RootL Atlas
 """
 from __future__ import annotations
 
+import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -17,6 +18,9 @@ from routers.features import router as features_router
 from routers.search import search_router
 from routers.accessibility import router as accessibility_router
 from routers.metadata import router as metadata_router
+
+logger.remove()
+logger.add(sys.stderr, level=settings.log_level.upper())
 
 
 @asynccontextmanager
@@ -92,7 +96,7 @@ async def root() -> dict:
     return {
         "name": settings.api_title,
         "version": settings.api_version,
-        "territory": "Mato Grosso (MT) — Brasil",
+        "territory": f"{settings.territory_state} (IBGE {settings.territory_state_ibge_code}) — Brasil",
         "docs": "/docs",
         "health": "/health",
         "layers": {
@@ -102,3 +106,9 @@ async def root() -> dict:
             "saude": "/tiles/saude/{z}/{x}/{y}",
         },
     }
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("main:app", host=settings.api_host, port=settings.api_port, reload=True)
