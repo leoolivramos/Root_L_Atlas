@@ -24,10 +24,12 @@ from loguru import logger
 from sqlalchemy import create_engine, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+import config as pipeline_config
+
 
 def get_engine(database_url: str | None = None):
     """Cria engine SQLAlchemy para o banco PostGIS."""
-    url = database_url or os.environ["DATABASE_URL"]
+    url = database_url or os.getenv("DATABASE_URL") or pipeline_config.DATABASE_URL
     # Substitui asyncpg por psycopg2 para carga síncrona
     url = url.replace("postgresql+asyncpg://", "postgresql+psycopg2://")
     return create_engine(url, pool_pre_ping=True)

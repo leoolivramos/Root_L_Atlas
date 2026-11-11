@@ -20,19 +20,25 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+PIPELINE_ROOT = Path(__file__).resolve().parent
+if str(PIPELINE_ROOT) not in sys.path:
+    sys.path.insert(0, str(PIPELINE_ROOT))
 sys.path.insert(0, "/app")
 
+import config as pipeline_config
 from connectors.inpe_connector import INPEQueimadasConnector
 from transforms.bronze_to_silver import inpe_queimadas_to_silver
 from transforms.silver_to_gold import inpe_queimadas_to_gold
 from loaders.postgis_loader import load_geoparquet_to_postgis
 from loguru import logger
 
-LAKEHOUSE = Path(os.getenv("LAKEHOUSE_PATH", "/data"))
+pipeline_config.configure_pipeline_logging()
+
+LAKEHOUSE = pipeline_config.LAKEHOUSE_PATH
 BRONZE = LAKEHOUSE / "bronze" / "meio_ambiente" / "queimadas"
 SILVER = LAKEHOUSE / "silver"
 GOLD = LAKEHOUSE / "gold"
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+asyncpg://atlas:123456@postgres:5432/rootl_atlas")
+DATABASE_URL = pipeline_config.DATABASE_URL
 
 # ─── Configuração do range histórico ─────────────────────────────────────────
 
@@ -50,9 +56,11 @@ def main():
 
     connector = INPEQueimadasConnector(
         bronze_base_path=str(BRONZE),
-        minio_endpoint=os.getenv("MINIO_ENDPOINT"),
-        minio_access_key=os.getenv("MINIO_ACCESS_KEY") or os.getenv("MINIO_ROOT_USER"),
-        minio_secret_key=os.getenv("MINIO_SECRET_KEY") or os.getenv("MINIO_ROOT_PASSWORD"),
+        minio_endpoint=pipeline_config.MINIO_ENDPOINT,
+        minio_access_key=pipeline_config.MINIO_ACCESS_KEY,
+        minio_secret_key=pipeline_config.MINIO_SECRET_KEY,
+        minio_bucket=pipeline_config.MINIO_BUCKET_BRONZE,
+        minio_secure=pipeline_config.MINIO_SECURE,
     )
 
     csv_paths: list[Path] = []

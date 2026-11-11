@@ -31,6 +31,10 @@ if str(PIPELINE_ROOT) not in sys.path:
 import typer
 from loguru import logger
 
+import config as pipeline_config
+
+pipeline_config.configure_pipeline_logging()
+
 try:
     from prefect import flow, task
     from prefect.artifacts import create_markdown_artifact
@@ -46,18 +50,27 @@ except ImportError:
         pass
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Configuração de paths
+# Configuração de paths e ambiente (.env)
 # ─────────────────────────────────────────────────────────────────────────────
 
-LAKEHOUSE = Path(os.getenv("LAKEHOUSE_PATH", "./data"))
+LAKEHOUSE = pipeline_config.LAKEHOUSE_PATH
 BRONZE = LAKEHOUSE / "bronze"
 SILVER = LAKEHOUSE / "silver"
 GOLD   = LAKEHOUSE / "gold"
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql+asyncpg://atlas:123456@localhost:5432/rootl_atlas",
-)
+DATABASE_URL = pipeline_config.DATABASE_URL
+TERRITORY_STATE_IBGE_CODE = pipeline_config.TERRITORY_STATE_IBGE_CODE
+
+
+def _minio_kwargs() -> dict[str, object]:
+    """Argumentos de configuração do MinIO lidos do .env."""
+    return {
+        "minio_endpoint": pipeline_config.MINIO_ENDPOINT,
+        "minio_access_key": pipeline_config.MINIO_ACCESS_KEY,
+        "minio_secret_key": pipeline_config.MINIO_SECRET_KEY,
+        "minio_bucket": pipeline_config.MINIO_BUCKET_BRONZE,
+        "minio_secure": pipeline_config.MINIO_SECURE,
+    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -71,9 +84,7 @@ def task_ingest_ibge() -> Path:
 
     connector = IBGESetoresConnector(
         bronze_base_path=str(BRONZE),
-        minio_endpoint=os.getenv("MINIO_ENDPOINT"),
-        minio_access_key=os.getenv("MINIO_ACCESS_KEY") or os.getenv("MINIO_ROOT_USER"),
-        minio_secret_key=os.getenv("MINIO_SECRET_KEY") or os.getenv("MINIO_ROOT_PASSWORD"),
+        **_minio_kwargs(),
     )
     local_path, manifest = connector.ingest()
     logger.info(f"IBGE Bronze: {local_path} | SHA256: {manifest.file_hash[:12]}...")
@@ -88,9 +99,7 @@ def task_ingest_inep(year: int = 2024) -> Path:
     connector = INEPCensoEscolarConnector(
         year=year,
         bronze_base_path=str(BRONZE),
-        minio_endpoint=os.getenv("MINIO_ENDPOINT"),
-        minio_access_key=os.getenv("MINIO_ACCESS_KEY") or os.getenv("MINIO_ROOT_USER"),
-        minio_secret_key=os.getenv("MINIO_SECRET_KEY") or os.getenv("MINIO_ROOT_PASSWORD"),
+        **_minio_kwargs(),
     )
     local_path, manifest = connector.ingest()
     logger.info(f"INEP Bronze: {local_path} | SHA256: {manifest.file_hash[:12]}...")
@@ -104,9 +113,7 @@ def task_ingest_cnes() -> Path:
 
     connector = DATASUSCNESConnector(
         bronze_base_path=str(BRONZE),
-        minio_endpoint=os.getenv("MINIO_ENDPOINT"),
-        minio_access_key=os.getenv("MINIO_ACCESS_KEY") or os.getenv("MINIO_ROOT_USER"),
-        minio_secret_key=os.getenv("MINIO_SECRET_KEY") or os.getenv("MINIO_ROOT_PASSWORD"),
+        **_minio_kwargs(),
     )
     local_path, manifest = connector.ingest()
     logger.info(f"DATASUS Bronze: {local_path} | Registros: {manifest.record_count}")
@@ -120,9 +127,7 @@ def task_ingest_osm() -> Path:
 
     connector = OSMConnector(
         bronze_base_path=str(BRONZE),
-        minio_endpoint=os.getenv("MINIO_ENDPOINT"),
-        minio_access_key=os.getenv("MINIO_ACCESS_KEY") or os.getenv("MINIO_ROOT_USER"),
-        minio_secret_key=os.getenv("MINIO_SECRET_KEY") or os.getenv("MINIO_ROOT_PASSWORD"),
+        **_minio_kwargs(),
     )
     local_path, manifest = connector.ingest()
     logger.info(f"OSM Bronze: {local_path} | SHA256: {manifest.file_hash[:12]}...")
@@ -136,9 +141,7 @@ def task_ingest_inpe_queimadas(months: list[str] | None = None) -> list[Path]:
 
     connector = INPEQueimadasConnector(
         bronze_base_path=str(BRONZE),
-        minio_endpoint=os.getenv("MINIO_ENDPOINT"),
-        minio_access_key=os.getenv("MINIO_ACCESS_KEY") or os.getenv("MINIO_ROOT_USER"),
-        minio_secret_key=os.getenv("MINIO_SECRET_KEY") or os.getenv("MINIO_ROOT_PASSWORD"),
+        **_minio_kwargs(),
     )
     results = connector.ingest(months=months)
     paths = [path for path, _ in results]
@@ -155,9 +158,7 @@ def task_ingest_sinesp(municipios_parquet: Path | None = None) -> Path:
 
     connector = SINESPConnector(
         bronze_base_path=str(BRONZE),
-        minio_endpoint=os.getenv("MINIO_ENDPOINT"),
-        minio_access_key=os.getenv("MINIO_ACCESS_KEY") or os.getenv("MINIO_ROOT_USER"),
-        minio_secret_key=os.getenv("MINIO_SECRET_KEY") or os.getenv("MINIO_ROOT_PASSWORD"),
+        **_minio_kwargs(),
     )
     local_path, manifest = connector.ingest(municipios_parquet=municipios_parquet)
     logger.info(f"SINESP Bronze: {local_path} | Registros: {manifest.record_count}")
@@ -171,9 +172,7 @@ def task_ingest_mapbiomas(municipios_parquet: Path | None = None) -> Path:
 
     connector = MapBiomasConnector(
         bronze_base_path=str(BRONZE),
-        minio_endpoint=os.getenv("MINIO_ENDPOINT"),
-        minio_access_key=os.getenv("MINIO_ACCESS_KEY") or os.getenv("MINIO_ROOT_USER"),
-        minio_secret_key=os.getenv("MINIO_SECRET_KEY") or os.getenv("MINIO_ROOT_PASSWORD"),
+        **_minio_kwargs(),
     )
     local_path, manifest = connector.ingest(municipios_parquet=municipios_parquet)
     logger.info(f"MapBiomas Bronze: {local_path} | Registros: {manifest.record_count}")
@@ -198,7 +197,7 @@ def task_ibge_to_silver(zip_path: Path) -> Path:
     return ibge_setores_to_silver(
         raw_path=extracted,
         silver_path=SILVER / "setores_censitarios",
-        uf_filter="51",
+        uf_filter=TERRITORY_STATE_IBGE_CODE,
     )
 
 

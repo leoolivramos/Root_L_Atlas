@@ -26,6 +26,7 @@ if str(PIPELINE_ROOT) not in sys.path:
 
 from loguru import logger
 
+import config as pipeline_config
 from connectors.seduc_connector import SEDUCEscolasConnector
 from loaders.postgis_loader import load_accessibility_to_postgis, load_geoparquet_to_postgis
 from transforms.bronze_to_silver import datasus_cnes_to_silver, inep_escolas_to_silver
@@ -33,11 +34,12 @@ from transforms.silver_to_gold import cnes_to_gold, compute_accessibility_euclid
 
 
 def main() -> None:
-    lakehouse_dir = Path(os.getenv("LAKEHOUSE_PATH", "/data"))
+    pipeline_config.configure_pipeline_logging()
+    lakehouse_dir = pipeline_config.LAKEHOUSE_PATH
     bronze = lakehouse_dir / "bronze"
     silver = lakehouse_dir / "silver"
     gold = lakehouse_dir / "gold"
-    database_url = os.getenv("DATABASE_URL", "postgresql+asyncpg://atlas:123456@postgres:5432/rootl_atlas")
+    database_url = pipeline_config.DATABASE_URL
 
     logger.info("=" * 70)
     logger.info("INICIANDO ATUALIZAÇÃO DE GEOCODIFICAÇÃO (CEP-TO-COORDS + SEDUC-MT)")
