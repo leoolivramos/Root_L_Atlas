@@ -19,14 +19,18 @@ from typing import Any
 
 from loguru import logger
 
+import config as pipeline_config
 from connectors.base_connector import BaseConnector
 
+# Sigla e Código IBGE da UF configurados via .env
+_TERRITORY_STATE = pipeline_config.TERRITORY_STATE
+_MT_UF_CODE = pipeline_config.TERRITORY_STATE_IBGE_CODE
 
 # URLs canônicas dos dados censitários do IBGE (2022)
 _IBGE_SETORES_URL = (
     "https://geoftp.ibge.gov.br/organizacao_do_territorio/"
     "malhas_territoriais/malhas_de_setores_censitarios__divisoes_intramunicipais/"
-    "censo_2022/setores/gpkg/UF/MT/MT_setores_CD2022.gpkg"
+    f"censo_2022/setores/gpkg/UF/{_TERRITORY_STATE}/{_TERRITORY_STATE}_setores_CD2022.gpkg"
 )
 
 _IBGE_MUNICIPIOS_URL = (
@@ -34,9 +38,6 @@ _IBGE_MUNICIPIOS_URL = (
     "malhas_territoriais/malhas_municipais/municipio_2022/"
     "Brasil/SHP/BR_Municipios_2022.zip"
 )
-
-# Código IBGE do Mato Grosso
-_MT_UF_CODE = "51"
 
 
 class IBGESetoresConnector(BaseConnector):
@@ -54,7 +55,7 @@ class IBGESetoresConnector(BaseConnector):
         return _IBGE_SETORES_URL
 
     def get_local_filename(self, url: str, **kwargs: Any) -> str:
-        return Path(url).name if url else "MT_setores_CD2022.gpkg"
+        return Path(url).name if url else f"{_TERRITORY_STATE}_setores_CD2022.gpkg"
 
     def validate_raw_file(self, local_path: Path) -> bool:
         """Valida se o arquivo baixado é um GeoPackage ou ZIP válido."""
@@ -188,11 +189,11 @@ class IBGEAgregadosSetoresConnector(BaseConnector):
 class IBGESidraMunicipiosConnector(BaseConnector):
     """
     Conector para a API SIDRA do IBGE (Tabela 4709 - Censo 2022).
-    Extrai a população residente oficial dos 141 municípios de MT.
+    Extrai a população residente oficial dos municípios da UF configurada.
     """
 
     SOURCE_ID = "ibge_censo_2022_populacao"
-    DOWNLOAD_URL = "https://apisidra.ibge.gov.br/values/t/4709/n6/in%20n3%2051/v/93/p/2022"
+    DOWNLOAD_URL = f"https://apisidra.ibge.gov.br/values/t/4709/n6/in%20n3%20{_MT_UF_CODE}/v/93/p/2022"
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(source_id=self.SOURCE_ID, **kwargs)

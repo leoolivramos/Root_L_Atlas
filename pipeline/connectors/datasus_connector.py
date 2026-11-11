@@ -19,9 +19,10 @@ from typing import Any
 import pandas as pd
 from loguru import logger
 
+import config as pipeline_config
 from connectors.base_connector import BaseConnector, IngestionManifest
 
-_MT_STATE_CODE = "MT"
+_MT_STATE_CODE = pipeline_config.TERRITORY_STATE
 
 
 class DATASUSCNESConnector(BaseConnector):
@@ -38,7 +39,7 @@ class DATASUSCNESConnector(BaseConnector):
     ) -> None:
         super().__init__(source_id=self.SOURCE_ID, **kwargs)
         if competencia is None:
-            self.competencia = date(2024, 1, 1)  # Competência estável padrão 2024
+            self.competencia = date(2024, 1, 1)
         else:
             self.competencia = competencia
 

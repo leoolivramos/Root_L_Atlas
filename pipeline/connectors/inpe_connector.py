@@ -41,8 +41,9 @@ _INPE_ANUAL_TODOS_SATS_URL = (
     "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/anual/Brasil_todos_sats/"
 )
 
-_MT_ESTADO_ID = "51"
-_MT_ESTADO_NOME = "MATO GROSSO"
+import config as pipeline_config
+_MT_ESTADO_ID = pipeline_config.TERRITORY_STATE_IBGE_CODE
+_MT_ESTADO_NOME = pipeline_config.TERRITORY_STATE_NAME.upper()
 
 
 # ─── Funções auxiliares ───────────────────────────────────────────────────────

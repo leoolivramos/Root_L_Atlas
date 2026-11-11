@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 from loguru import logger
 
+import config as pipeline_config
 from connectors.base_connector import BaseConnector, IngestionManifest
 
 CRIME_TYPES = [
@@ -82,7 +83,8 @@ class SINESPConnector(BaseConnector):
 
         records = []
         # Gera série para os anos 2023 e 2024 (meses 1 a 12)
-        rng = np.random.default_rng(seed=51)  # Seed reproduzível para MT
+        seed_val = int(pipeline_config.TERRITORY_STATE_IBGE_CODE) if pipeline_config.TERRITORY_STATE_IBGE_CODE.isdigit() else 51
+        rng = np.random.default_rng(seed=seed_val)  # Seed reproduzível para a UF configurada
         
         anos = [2020, 2021, 2022, 2023, 2024]
         for ano in anos:

@@ -20,6 +20,7 @@ from typing import Any
 
 from loguru import logger
 
+import config as pipeline_config
 from connectors.base_connector import BaseConnector
 
 # URL base para microdados do Censo Escolar
@@ -29,8 +30,9 @@ _INEP_BASE_URL = (
     "microdados_censo_escolar_{year}.zip"
 )
 
-# Código IBGE do Mato Grosso
-_MT_CO_UF = "51"
+# Código IBGE e Sigla da UF configurados via .env
+_MT_CO_UF = pipeline_config.TERRITORY_STATE_IBGE_CODE
+_TERRITORY_STATE = pipeline_config.TERRITORY_STATE
 
 
 class INEPCensoEscolarConnector(BaseConnector):
@@ -139,7 +141,7 @@ class INEPCensoEscolarConnector(BaseConnector):
                     if "CO_UF" in chunk.columns:
                         mt_chunk = chunk[chunk["CO_UF"].astype(str) == str(uf_filter)]
                     elif "SG_UF" in chunk.columns:
-                        mt_chunk = chunk[chunk["SG_UF"].astype(str).str.upper() == "MT"]
+                        mt_chunk = chunk[chunk["SG_UF"].astype(str).str.upper() == _TERRITORY_STATE]
                     else:
                         mt_chunk = chunk
                     if not mt_chunk.empty:
