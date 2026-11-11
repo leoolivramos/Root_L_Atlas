@@ -1,3 +1,22 @@
+-include .env
+export
+
+POSTGRES_HOST ?= postgres
+POSTGRES_PORT ?= 5432
+POSTGRES_DB ?= rootl_atlas
+POSTGRES_USER ?= atlas
+POSTGRES_PASSWORD ?= atlas_secret_change_in_prod
+MINIO_ENDPOINT ?= minio:9000
+MINIO_ACCESS_KEY ?= atlasadmin
+MINIO_SECRET_KEY ?= atlasadmin
+MINIO_ROOT_USER ?= $(MINIO_ACCESS_KEY)
+MINIO_ROOT_PASSWORD ?= $(MINIO_SECRET_KEY)
+MINIO_BUCKET_BRONZE ?= atlas-bronze
+MINIO_BUCKET_SILVER ?= atlas-silver
+MINIO_BUCKET_GOLD ?= atlas-gold
+LAKEHOUSE_PATH ?= ./data
+API_PORT ?= 8000
+
 .PHONY: help up down build logs pipeline-run pipeline-dry-run test-pipeline test-api \
         db-init db-shell minio-setup reset clean
 
@@ -16,8 +35,8 @@ up: ## Sobe todos os serviços (PostGIS, MinIO, API, Frontend, Prefect)
 	@echo ""
 	@echo "  ----- RootL Atlas iniciado:"
 	@echo "  Frontend: http://localhost:5173"
-	@echo "  API:      http://localhost:8000/docs"
-	@echo "  MinIO:    http://localhost:9001 (atlas_admin / atlas_minio_admin_password)"
+	@echo "  API:      http://localhost:$(API_PORT)/docs"
+	@echo "  MinIO:    http://localhost:9001 ($(MINIO_ROOT_USER) / $(MINIO_ROOT_PASSWORD))"
 	@echo "  Prefect:  http://localhost:4200"
 
 down: ## Para todos os serviços
@@ -38,14 +57,14 @@ logs-pipeline: ## Logs apenas do pipeline
 # ─── Banco de Dados ──────────────────────────────────────────────────────────
 
 db-init: ## Executa scripts de inicialização do banco (init.sql + indexes.sql)
-	docker compose exec postgis psql -U atlas -d rootl_atlas -f /docker-entrypoint-initdb.d/init.sql
-	docker compose exec postgis psql -U atlas -d rootl_atlas -f /docker-entrypoint-initdb.d/indexes.sql
+	docker compose exec $(POSTGRES_HOST) psql -U $(POSTGRES_USER) -d $(POSTGRES_DB) -f /docker-entrypoint-initdb.d/01_init.sql
+	docker compose exec $(POSTGRES_HOST) psql -U $(POSTGRES_USER) -d $(POSTGRES_DB) -f /docker-entrypoint-initdb.d/02_indexes.sql
 
 db-shell: ## Abre um shell psql no banco
-	docker compose exec postgis psql -U atlas -d rootl_atlas
+	docker compose exec $(POSTGRES_HOST) psql -U $(POSTGRES_USER) -d $(POSTGRES_DB)
 
 db-stats: ## Exibe contagem de registros nas tabelas principais
-	docker compose exec postgis psql -U atlas -d rootl_atlas -c "\
+	docker compose exec $(POSTGRES_HOST) psql -U $(POSTGRES_USER) -d $(POSTGRES_DB) -c "\
 		SELECT \
 		  'setores_censitarios' AS tabela, COUNT(*) FROM atlas.setores_censitarios \
 		UNION ALL \
@@ -59,11 +78,11 @@ db-stats: ## Exibe contagem de registros nas tabelas principais
 # ─── MinIO / Lakehouse ────────────────────────────────────────────────────────
 
 minio-setup: ## Cria buckets no MinIO e configura política pública
-	docker compose exec minio mc alias set local http://localhost:9000 atlas_admin atlas_minio_admin_password
-	docker compose exec minio mc mb --ignore-existing local/rootl-atlas-bronze
-	docker compose exec minio mc mb --ignore-existing local/rootl-atlas-silver
-	docker compose exec minio mc mb --ignore-existing local/rootl-atlas-gold
-	@echo "  Buckets criados: bronze, silver, gold"
+	docker compose exec minio mc alias set local http://$(MINIO_ENDPOINT) $(MINIO_ROOT_USER) $(MINIO_ROOT_PASSWORD)
+	docker compose exec minio mc mb --ignore-existing local/$(MINIO_BUCKET_BRONZE)
+	docker compose exec minio mc mb --ignore-existing local/$(MINIO_BUCKET_SILVER)
+	docker compose exec minio mc mb --ignore-existing local/$(MINIO_BUCKET_GOLD)
+	@echo "  Buckets criados: $(MINIO_BUCKET_BRONZE), $(MINIO_BUCKET_SILVER), $(MINIO_BUCKET_GOLD)"
 
 # ─── Pipeline ────────────────────────────────────────────────────────────────
 
@@ -97,9 +116,9 @@ lint-frontend: ## Linting do frontend
 # ─── Limpeza ─────────────────────────────────────────────────────────────────
 
 clean-data: ## Remove dados locais do Lakehouse (CUIDADO!)
-	@echo "⚠️  Isso irá remover TODOS os dados processados em ./data/"
+	@echo "⚠️  Isso irá remover TODOS os dados processados em $(LAKEHOUSE_PATH)/"
 	@read -p "Confirmar? (sim/nao): " CONFIRM && \
-	  [ "$$CONFIRM" = "sim" ] && rm -rf ./data/bronze ./data/silver ./data/gold || echo "Cancelado."
+	  [ "$$CONFIRM" = "sim" ] && rm -rf $(LAKEHOUSE_PATH)/bronze $(LAKEHOUSE_PATH)/silver $(LAKEHOUSE_PATH)/gold || echo "Cancelado."
 
 reset: down ## Para tudo e remove volumes (banco + MinIO)
 	docker compose down -v
