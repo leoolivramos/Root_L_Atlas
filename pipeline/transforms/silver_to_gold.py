@@ -102,7 +102,8 @@ def setores_to_gold(
 
     # Garante coluna sg_uf
     if "sg_uf" not in gdf.columns:
-        gdf["sg_uf"] = "MT"
+        import config as pipeline_config
+        gdf["sg_uf"] = pipeline_config.TERRITORY_STATE
 
     # Decodifica tipo_setor
     if "tipo_setor" in gdf.columns:
@@ -178,8 +179,10 @@ def generate_municipios_gold(gdf_setores: gpd.GeoDataFrame, gold_path: Path) -> 
     def strip_accents(s: str) -> str:
         return "".join(c for c in unicodedata.normalize("NFD", str(s)) if unicodedata.category(c) != "Mn")
 
+    import config as pipeline_config
+
     mun_gdf["nm_municipio_ascii"] = mun_gdf["nm_municipio"].apply(strip_accents)
-    mun_gdf["nm_uf"] = "Mato Grosso"
+    mun_gdf["nm_uf"] = pipeline_config.TERRITORY_STATE_NAME
     mun_gdf["fonte_id"] = "ibge_censo_2022_populacao"
     mun_gdf["versao_processamento"] = "1.0.0"
     mun_gdf["centroide"] = mun_gdf.geometry.centroid

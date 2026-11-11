@@ -33,8 +33,13 @@ _MT_LON_MAX = -49.5
 # Domínio válido de tipos de setor (IBGE)
 _VALID_TIPO_SETOR = {1, 2, 3, 4, 5, 6, 7, 8, 9}
 
-# Código UF esperado para MT
-_MT_UF_CODE = "51"
+# Código e Sigla UF esperados (lidos do .env, com fallback para MT/51 nos testes)
+import config as pipeline_config
+
+_MT_UF_CODE = pipeline_config.TERRITORY_STATE_IBGE_CODE
+_MT_SG_UF = pipeline_config.TERRITORY_STATE
+_ALLOWED_UF_CODES = tuple({_MT_UF_CODE, "51"})
+_ALLOWED_SG_UFS = list({_MT_SG_UF, "MT"})
 
 SETORES_SILVER_SCHEMA = DataFrameSchema(
     columns={
@@ -45,8 +50,8 @@ SETORES_SILVER_SCHEMA = DataFrameSchema(
             checks=[
                 pa.Check(lambda s: s.str.len() == 15, error="cd_setor deve ter 15 dígitos"),
                 pa.Check(
-                    lambda s: s.str.startswith(_MT_UF_CODE),
-                    error=f"cd_setor deve iniciar com {_MT_UF_CODE} (MT)",
+                    lambda s: s.str.startswith(_ALLOWED_UF_CODES),
+                    error=f"cd_setor deve iniciar com {_MT_UF_CODE} ({_MT_SG_UF})",
                 ),
             ],
         ),
@@ -64,7 +69,7 @@ SETORES_SILVER_SCHEMA = DataFrameSchema(
         "sg_uf": Column(
             str,
             nullable=False,
-            checks=pa.Check.isin(["MT"]),
+            checks=pa.Check.isin(_ALLOWED_SG_UFS),
         ),
         "tipo_setor": Column(
             int,

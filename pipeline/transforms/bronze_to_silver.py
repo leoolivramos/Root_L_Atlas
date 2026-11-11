@@ -99,7 +99,7 @@ def normalize_all_columns(df: pd.DataFrame | gpd.GeoDataFrame) -> pd.DataFrame |
 def ibge_setores_to_silver(
     raw_path: Path,
     silver_path: Path,
-    uf_filter: str = "51",
+    uf_filter: str | None = None,
     layer: str | None = None,
 ) -> Path:
     """
@@ -108,12 +108,17 @@ def ibge_setores_to_silver(
     Args:
         raw_path: Path do GeoPackage ou Shapefile extraído do Bronze
         silver_path: Diretório de saída Silver
-        uf_filter: Código IBGE da UF (51 = MT)
+        uf_filter: Código IBGE da UF (padrão: TERRITORY_STATE_IBGE_CODE do .env)
         layer: Nome da camada no GeoPackage (None = primeira camada)
 
     Returns:
         Path do GeoParquet Silver
     """
+    import config as pipeline_config
+
+    if uf_filter is None:
+        uf_filter = pipeline_config.TERRITORY_STATE_IBGE_CODE
+
     logger.info(f"[IBGE→Silver] Lendo {raw_path.name}...")
 
     read_kwargs: dict[str, Any] = {}
@@ -221,11 +226,13 @@ def inep_escolas_to_silver(
 
     # Cruzamento com SEDUC-MT 2021 para enriquecimento e refinamento cadastral
     if SEDUCEscolasConnector:
+        import config as pipeline_config
+
         candidate_seduc_paths = [
             seduc_xlsx_path,
             silver_path.parent / "seduc_escolas" / "cadastro_escolas_2021.xlsx",
             silver_path.parent.parent / "bronze" / "seduc_escolas" / "cadastro_escolas_2021.xlsx",
-            Path("/data/bronze/seduc_escolas/cadastro_escolas_2021.xlsx"),
+            pipeline_config.LAKEHOUSE_PATH / "bronze" / "seduc_escolas" / "cadastro_escolas_2021.xlsx",
             Path(__file__).resolve().parent.parent / "data" / "seduc" / "cadastro_escolas_2021.xlsx",
         ]
         chosen_seduc = next((p for p in candidate_seduc_paths if p and p.exists()), None)
@@ -291,9 +298,11 @@ def inep_escolas_to_silver(
         geocoded_ceps = geocoder.batch_geocode(candidate_ceps)
 
         # Carrega malha de setores censitários de MT para fallback
+        import config as pipeline_config
+
         setores_path = silver_path.parent / "setores_censitarios" / "setores_censitarios_mt.parquet"
         if not setores_path.exists():
-            setores_path = Path("/data/silver/setores_censitarios/setores_censitarios_mt.parquet")
+            setores_path = pipeline_config.LAKEHOUSE_PATH / "silver" / "setores_censitarios" / "setores_censitarios_mt.parquet"
 
         setores_by_mun = {}
         if setores_path.exists():
@@ -452,10 +461,12 @@ def datasus_cnes_to_silver(
         ceps_to_query = df["co_cep"].dropna().tolist() if "co_cep" in df.columns else []
         geocoded_ceps = geocoder.batch_geocode(ceps_to_query)
 
+        import config as pipeline_config
+
         if setores_path is None or not setores_path.exists():
             setores_path = silver_path.parent / "setores_censitarios" / "setores_censitarios_mt.parquet"
         if not setores_path.exists():
-            setores_path = Path("/data/silver/setores_censitarios/setores_censitarios_mt.parquet")
+            setores_path = pipeline_config.LAKEHOUSE_PATH / "silver" / "setores_censitarios" / "setores_censitarios_mt.parquet"
 
         centroids_by_mun7 = {}
         mun_map_6to7 = {}
@@ -702,8 +713,10 @@ def inpe_queimadas_to_silver(
     else:
         df["co_municipio"] = None
 
-    df["estado"] = "MATO GROSSO"
-    df["co_uf"] = 51
+    import config as pipeline_config
+
+    df["estado"] = pipeline_config.TERRITORY_STATE_NAME.upper()
+    df["co_uf"] = int(pipeline_config.TERRITORY_STATE_IBGE_CODE) if pipeline_config.TERRITORY_STATE_IBGE_CODE.isdigit() else 51
 
     # Bioma
     df["bioma"] = df["bioma"].astype(str).str.strip()
