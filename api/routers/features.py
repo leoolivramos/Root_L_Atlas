@@ -217,7 +217,7 @@ async def get_municipio(
         "_lineage": {
             "fonte_id": data.get("fonte_id") or "ibge_censo_2022_populacao",
             "data_extracao": str(data.get("data_extracao", "")),
-            "url_origem": data.get("url_origem") or "https://apisidra.ibge.gov.br/values/t/4709/n6/in%20n3%2051/v/93/p/2022",
+            "url_origem": data.get("url_origem") or f"https://apisidra.ibge.gov.br/values/t/4709/n6/in%20n3%20{settings.territory_state_ibge_code}/v/93/p/2022",
             "versao_processamento": data.get("versao_processamento") or "1.0.0",
         },
     }

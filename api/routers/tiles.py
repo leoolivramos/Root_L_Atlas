@@ -145,7 +145,7 @@ async def get_layer_metadata(layer: str) -> dict:
     return {
         "tilejson": "3.0.0",
         "name": f"RootL Atlas — {layer}",
-        "description": f"Camada {layer} do RootL Atlas (Mato Grosso)",
+        "description": f"Camada {layer} do RootL Atlas ({settings.territory_state})",
         "version": "1.0.0",
         "attribution": "RootL Atlas | IBGE | INEP | OpenStreetMap contributors",
         "scheme": "xyz",

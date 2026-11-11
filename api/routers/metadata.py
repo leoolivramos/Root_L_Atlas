@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Path as FPath
 from fastapi.responses import ORJSONResponse
 from loguru import logger
 
+from config import settings
 from database import get_connection
 
 router = APIRouter(prefix="/metadata", tags=["metadados"])
@@ -57,7 +58,7 @@ CANONICAL_LAYER_METADATA: dict[str, dict[str, Any]] = {
         "frequencia_atualizacao": "Decenal / Estimativas Anuais",
         "formato": "API SIDRA (Tabela 4709) & Malha Municipal Vetorial",
         "crs": "EPSG:4674 (SIRGAS 2000) / EPSG:4326 (WGS 84)",
-        "url_origem": "https://apisidra.ibge.gov.br/values/t/4709/n6/in%20n3%2051/v/93/p/2022",
+        "url_origem": f"https://apisidra.ibge.gov.br/values/t/4709/n6/in%20n3%20{settings.territory_state_ibge_code}/v/93/p/2022",
         "url_portal": "https://sidra.ibge.gov.br/tabela/4709",
         "licenca": "Dados Abertos Governamentais (CC-BY 4.0 / Domínio Público)",
         "metodologia": (
@@ -309,8 +310,9 @@ async def get_summary_stats() -> dict[str, Any]:
         )
 
     return {
-        "uf": "MT",
-        "nome_uf": "Mato Grosso",
+        "uf": settings.territory_state,
+        "codigo_ibge_uf": settings.territory_state_ibge_code,
+        "nome_uf": "Mato Grosso" if settings.territory_state == "MT" else settings.territory_state,
         "municipios": {
             "total": row_mun["total_mun"] if row_mun else 141,
             "populacao_censo_2022": row_mun["pop_total"] if row_mun else 3658649,
