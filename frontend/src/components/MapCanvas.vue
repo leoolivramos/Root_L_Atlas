@@ -24,6 +24,7 @@ import { useFiltersStore } from '@/stores/filtersStore'
 import type { LayerConfig, LayerId } from '@/types/atlas'
 
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
+const MAP_STYLE = import.meta.env.VITE_MAP_STYLE || 'https://demotiles.maplibre.org/style.json'
 
 const emit = defineEmits<{
   'feature-click': [layer: LayerId, id: string | number, properties: Record<string, unknown>]
@@ -40,13 +41,17 @@ let popup: maplibregl.Popup | null = null
 
 const CLICKABLE_LAYERS = [
   'setores-fill',
+  'setores-extrusion',
   'escolas-circle',
   'municipios-fill',
+  'municipios-extrusion',
   'saude-circle',
   'malha_viaria-line',
   'seguranca-choropleth',  // camada principal do choropleth de segurança
+  'seguranca-extrusion',   // extrusão 3D de segurança
   'queimadas-circle',      // pontos MVT individuais de focos de queimada
   'queimadas-choropleth',  // polígono municipal agregado de queimadas
+  'queimadas-extrusion',   // extrusão 3D de queimadas
 ]
 
 // ─── Inicialização do mapa ───────────────────────────────────────────────────
@@ -61,6 +66,9 @@ onMounted(async () => {
     style: {
       version: 8,
       name: 'RootL Atlas Clean Base',
+      metadata: {
+        defaultStyleUrl: MAP_STYLE,
+      },
       sources: {
         'basemap-tiles': {
           type: 'raster',
@@ -86,6 +94,7 @@ onMounted(async () => {
     zoom: mapStore.viewport.zoom,
     bearing: mapStore.viewport.bearing,
     pitch: mapStore.viewport.pitch,
+    maxPitch: 75,
     attributionControl: false,
     antialias: true,
   })
@@ -175,6 +184,7 @@ function addSegurancaChoroplethLayer(cfg: LayerConfig) {
 
   const sourceId = 'source-seguranca'
   const choroplethId = 'seguranca-choropleth'   // fill de polígono municipal
+  const extrusionId = 'seguranca-extrusion'     // extrusão 3D municipal
   const strokeId = 'seguranca-stroke'            // borda dos municípios
 
   if (!map.getSource(sourceId)) {
@@ -184,6 +194,17 @@ function addSegurancaChoroplethLayer(cfg: LayerConfig) {
     })
   }
 
+  const segColorExpr: any = [
+    'interpolate', ['linear'], ['coalesce', ['to-number', ['get', 'weight']], 0],
+    0,    'rgba(240, 249, 255, 0.12)',
+    0.15, '#bfdbfe',
+    0.35, '#60a5fa',
+    0.55, '#f59e0b',
+    0.75, '#f97316',
+    0.90, '#ef4444',
+    1.0,  '#7f1d1d',
+  ]
+
   // Fill: polígono municipal colorido pelo índice por 100k habitantes
   if (!map.getLayer(choroplethId)) {
     map.addLayer({
@@ -191,23 +212,44 @@ function addSegurancaChoroplethLayer(cfg: LayerConfig) {
       type: 'fill',
       source: sourceId,
       paint: {
-        'fill-color': [
-          'interpolate', ['linear'], ['coalesce', ['to-number', ['get', 'weight']], 0],
-          0,    'rgba(240, 249, 255, 0.12)',
-          0.15, '#bfdbfe',
-          0.35, '#60a5fa',
-          0.55, '#f59e0b',
-          0.75, '#f97316',
-          0.90, '#ef4444',
-          1.0,  '#7f1d1d',
-        ],
+        'fill-color': segColorExpr,
         'fill-opacity': [
           'case',
           ['>', ['coalesce', ['to-number', ['get', 'weight']], 0], 0], cfg.opacity * 0.82,
           0.05,
         ],
       },
-      layout: { visibility: cfg.visible ? 'visible' : 'none' },
+      layout: { visibility: cfg.visible && !mapStore.is3D ? 'visible' : 'none' },
+    })
+  }
+
+  // Extrusão 3D: prisma volumétrico proporcional ao índice criminal
+  if (!map.getLayer(extrusionId)) {
+    map.addLayer({
+      id: extrusionId,
+      type: 'fill-extrusion',
+      source: sourceId,
+      paint: {
+        'fill-extrusion-color': [
+          'interpolate', ['linear'], ['coalesce', ['to-number', ['get', 'weight']], 0],
+          0,    '#e2e8f0',
+          0.15, '#93c5fd',
+          0.35, '#3b82f6',
+          0.55, '#f59e0b',
+          0.75, '#f97316',
+          0.90, '#ef4444',
+          1.0,  '#7f1d1d',
+        ],
+        'fill-extrusion-height': [
+          '*',
+          ['coalesce', ['to-number', ['get', 'weight']], 0],
+          45000,
+        ],
+        'fill-extrusion-base': 0,
+        'fill-extrusion-opacity': cfg.opacity * 0.86,
+        'fill-extrusion-vertical-gradient': true,
+      },
+      layout: { visibility: cfg.visible && mapStore.is3D ? 'visible' : 'none' },
     })
   }
 
@@ -305,6 +347,7 @@ function addQueimadasLayers(cfg: LayerConfig) {
   // 1. Camada de Choropleth Municipal (GeoJSON)
   const choroplethSourceId = 'source-queimadas-choropleth'
   const choroplethId = 'queimadas-choropleth'
+  const extrusionId = 'queimadas-extrusion'
   const strokeId = 'queimadas-stroke'
 
   if (!map.getSource(choroplethSourceId)) {
@@ -336,7 +379,36 @@ function addQueimadasLayers(cfg: LayerConfig) {
           0.04,
         ],
       },
-      layout: { visibility: cfg.visible ? 'visible' : 'none' },
+      layout: { visibility: cfg.visible && !mapStore.is3D ? 'visible' : 'none' },
+    })
+  }
+
+  if (!map.getLayer(extrusionId)) {
+    map.addLayer({
+      id: extrusionId,
+      type: 'fill-extrusion',
+      source: choroplethSourceId,
+      maxzoom: 12,
+      paint: {
+        'fill-extrusion-color': [
+          'interpolate', ['linear'], ['coalesce', ['to-number', ['get', 'weight']], 0],
+          0,    '#fef9c3',
+          0.15, '#fef08a',
+          0.35, '#f59e0b',
+          0.6,  '#ea580c',
+          0.85, '#dc2626',
+          1.0,  '#7f1d1d',
+        ],
+        'fill-extrusion-height': [
+          '*',
+          ['coalesce', ['to-number', ['get', 'weight']], 0],
+          45000,
+        ],
+        'fill-extrusion-base': 0,
+        'fill-extrusion-opacity': cfg.opacity * 0.85,
+        'fill-extrusion-vertical-gradient': true,
+      },
+      layout: { visibility: cfg.visible && mapStore.is3D ? 'visible' : 'none' },
     })
   }
 
@@ -525,6 +597,7 @@ function addVectorLayer(cfg: LayerConfig) {
   }
 
   // Polígonos (setores, municípios)
+  const extrusionLayerId = `${cfg.id}-extrusion`
   const colorExpr = cfg.id === 'setores'
     ? filtersStore.getAccessibilityColorExpression(filtersStore.accessibilityThresholdKm)
     : cfg.color
@@ -543,7 +616,45 @@ function addVectorLayer(cfg: LayerConfig) {
           ? 0.12
           : ['interpolate', ['linear'], ['zoom'], cfg.minZoom, 0.4, cfg.minZoom + 1, cfg.opacity],
       },
-      layout: { visibility: cfg.visible ? 'visible' : 'none' },
+      layout: { visibility: cfg.visible && !mapStore.is3D ? 'visible' : 'none' },
+    })
+  }
+
+  if (!map.getLayer(extrusionLayerId)) {
+    map.addLayer({
+      id: extrusionLayerId,
+      type: 'fill-extrusion',
+      source: sourceId,
+      'source-layer': cfg.id === 'municipios' ? 'municipios' : 'setores_censitarios',
+      minzoom: cfg.minZoom,
+      maxzoom: cfg.maxZoom,
+      paint: {
+        'fill-extrusion-color': (cfg.id === 'municipios'
+          ? [
+              'interpolate', ['linear'],
+              ['coalesce', ['to-number', ['get', 'populacao_2022']], 5000],
+              0,      '#bfdbfe',
+              25000,  '#60a5fa',
+              100000, '#2563eb',
+              500000, '#1e3a8a',
+            ]
+          : colorExpr) as any,
+        'fill-extrusion-height': cfg.id === 'municipios'
+          ? [
+              '*',
+              ['sqrt', ['max', ['coalesce', ['to-number', ['get', 'populacao_2022']], 1000], 100]],
+              38,
+            ]
+          : [
+              '*',
+              ['sqrt', ['max', ['coalesce', ['to-number', ['get', 'pop_total']], 100], 10]],
+              45,
+            ],
+        'fill-extrusion-base': 0,
+        'fill-extrusion-opacity': cfg.id === 'municipios' ? 0.55 : Math.min(0.9, cfg.opacity + 0.15),
+        'fill-extrusion-vertical-gradient': true,
+      },
+      layout: { visibility: cfg.visible && mapStore.is3D ? 'visible' : 'none' },
     })
   }
 
@@ -932,13 +1043,7 @@ watch(
     const layers = map.getStyle().layers || []
     let firstVectorLayerId: string | undefined
     for (const l of layers) {
-      if (
-        l.id.includes('-fill') ||
-        l.id.includes('-line') ||
-        l.id.includes('-circle') ||
-        l.id.includes('-heat') ||
-        l.id.includes('-point')
-      ) {
+      if (l.id !== 'basemap-layer') {
         firstVectorLayerId = l.id
         break
       }
@@ -959,23 +1064,66 @@ watch(
   }
 )
 
+// Sincroniza modo 2D / 3D (extrusões volumétricas vs polígonos planos)
+function syncPolygon2D3DVisibility() {
+  if (!map || !mapStore.mapReady) return
+  const is3D = mapStore.is3D
+
+  layersStore.layers.forEach((cfg) => {
+    if (cfg.id === 'seguranca') {
+      if (map!.getLayer('seguranca-choropleth')) {
+        map!.setLayoutProperty('seguranca-choropleth', 'visibility', cfg.visible && !is3D ? 'visible' : 'none')
+      }
+      if (map!.getLayer('seguranca-extrusion')) {
+        map!.setLayoutProperty('seguranca-extrusion', 'visibility', cfg.visible && is3D ? 'visible' : 'none')
+      }
+      return
+    }
+
+    if (cfg.id === 'queimadas') {
+      if (map!.getLayer('queimadas-choropleth')) {
+        map!.setLayoutProperty('queimadas-choropleth', 'visibility', cfg.visible && !is3D ? 'visible' : 'none')
+      }
+      if (map!.getLayer('queimadas-extrusion')) {
+        map!.setLayoutProperty('queimadas-extrusion', 'visibility', cfg.visible && is3D ? 'visible' : 'none')
+      }
+      return
+    }
+
+    const fillId = `${cfg.id}-fill`
+    const extrusionId = `${cfg.id}-extrusion`
+    if (map!.getLayer(fillId)) {
+      map!.setLayoutProperty(fillId, 'visibility', cfg.visible && !is3D ? 'visible' : 'none')
+    }
+    if (map!.getLayer(extrusionId)) {
+      map!.setLayoutProperty(extrusionId, 'visibility', cfg.visible && is3D ? 'visible' : 'none')
+    }
+  })
+}
+
 // Visibilidade e opacidade das camadas
 watch(
   () => layersStore.layers,
   (layers) => {
     if (!map || !mapStore.mapReady) return
+    const is3D = mapStore.is3D
     layers.forEach((cfg) => {
       if (cfg.id === 'seguranca') {
         const choroplethId = 'seguranca-choropleth'
+        const extrusionId = 'seguranca-extrusion'
         const strokeId = 'seguranca-stroke'
         const vis = cfg.visible ? 'visible' : 'none'
         if (map!.getLayer(choroplethId)) {
-          map!.setLayoutProperty(choroplethId, 'visibility', vis)
+          map!.setLayoutProperty(choroplethId, 'visibility', cfg.visible && !is3D ? 'visible' : 'none')
           map!.setPaintProperty(choroplethId, 'fill-opacity', [
             'case',
             ['>', ['get', 'weight'], 0], cfg.opacity * 0.82,
             0.05,
           ])
+        }
+        if (map!.getLayer(extrusionId)) {
+          map!.setLayoutProperty(extrusionId, 'visibility', cfg.visible && is3D ? 'visible' : 'none')
+          map!.setPaintProperty(extrusionId, 'fill-extrusion-opacity', cfg.opacity * 0.86)
         }
         if (map!.getLayer(strokeId)) {
           map!.setLayoutProperty(strokeId, 'visibility', vis)
@@ -988,16 +1136,21 @@ watch(
 
       if (cfg.id === 'queimadas') {
         const choroplethId = 'queimadas-choropleth'
+        const extrusionId = 'queimadas-extrusion'
         const strokeId = 'queimadas-stroke'
         const circleId = 'queimadas-circle'
         const vis = cfg.visible ? 'visible' : 'none'
         if (map!.getLayer(choroplethId)) {
-          map!.setLayoutProperty(choroplethId, 'visibility', vis)
+          map!.setLayoutProperty(choroplethId, 'visibility', cfg.visible && !is3D ? 'visible' : 'none')
           map!.setPaintProperty(choroplethId, 'fill-opacity', [
             'case',
             ['>', ['get', 'weight'], 0], cfg.opacity * 0.72,
             0.04,
           ])
+        }
+        if (map!.getLayer(extrusionId)) {
+          map!.setLayoutProperty(extrusionId, 'visibility', cfg.visible && is3D ? 'visible' : 'none')
+          map!.setPaintProperty(extrusionId, 'fill-extrusion-opacity', cfg.opacity * 0.85)
         }
         if (map!.getLayer(strokeId)) {
           map!.setLayoutProperty(strokeId, 'visibility', vis)
@@ -1014,14 +1167,15 @@ watch(
       }
 
       const fillId = `${cfg.id}-fill`
+      const extrusionId = `${cfg.id}-extrusion`
       const lineId = `${cfg.id}-line`
       const circleId = `${cfg.id}-circle`
 
       const vis = cfg.visible ? 'visible' : 'none'
 
-      // Polígonos (fill)
+      // Polígonos (fill 2D + extrusion 3D)
       if (map!.getLayer(fillId)) {
-        map!.setLayoutProperty(fillId, 'visibility', vis)
+        map!.setLayoutProperty(fillId, 'visibility', cfg.visible && !is3D ? 'visible' : 'none')
         if (cfg.id !== 'municipios') {
           map!.setPaintProperty(fillId, 'fill-opacity', cfg.opacity)
           if (cfg.id === 'setores') {
@@ -1031,6 +1185,21 @@ watch(
               filtersStore.getAccessibilityColorExpression(filtersStore.accessibilityThresholdKm)
             )
           }
+        }
+      }
+      if (map!.getLayer(extrusionId)) {
+        map!.setLayoutProperty(extrusionId, 'visibility', cfg.visible && is3D ? 'visible' : 'none')
+        map!.setPaintProperty(
+          extrusionId,
+          'fill-extrusion-opacity',
+          cfg.id === 'municipios' ? Math.min(0.75, cfg.opacity * 0.65) : Math.min(0.92, cfg.opacity + 0.15)
+        )
+        if (cfg.id === 'setores') {
+          map!.setPaintProperty(
+            extrusionId,
+            'fill-extrusion-color',
+            filtersStore.getAccessibilityColorExpression(filtersStore.accessibilityThresholdKm)
+          )
         }
       }
 
@@ -1200,28 +1369,53 @@ watch(
   () => filtersStore.accessibilityThresholdKm,
   (km) => {
     if (!map || !mapStore.mapReady) return
-    const fillId = 'setores-fill'
-    if (map.getLayer(fillId)) {
-      map.setPaintProperty(
-        fillId,
-        'fill-color',
-        filtersStore.getAccessibilityColorExpression(km)
-      )
+    const colorExpr = filtersStore.getAccessibilityColorExpression(km)
+    if (map.getLayer('setores-fill')) {
+      map.setPaintProperty('setores-fill', 'fill-color', colorExpr)
+    }
+    if (map.getLayer('setores-extrusion')) {
+      map.setPaintProperty('setores-extrusion', 'fill-extrusion-color', colorExpr)
     }
   }
 )
 
-// Viewport externo → fly-to
+// Alternância de modo 2D / 3D → alterna camadas de extrusão volumétrica
+watch(
+  () => mapStore.is3D,
+  () => {
+    syncPolygon2D3DVisibility()
+  }
+)
+
+// Viewport externo → fly-to / ease-to (centro, zoom, pitch 3D e bearing)
 watch(
   () => mapStore.viewport,
   (v) => {
     if (!map) return
     const curr = map.getCenter()
-    if (
+    const centerMoved =
       Math.abs(curr.lng - v.center[0]) > 0.001 ||
       Math.abs(curr.lat - v.center[1]) > 0.001
-    ) {
-      map.flyTo({ center: [v.center[0], v.center[1]], zoom: v.zoom, pitch: v.pitch, bearing: v.bearing })
+    const cameraRotatedOrZoomed =
+      Math.abs(map.getPitch() - v.pitch) > 0.5 ||
+      Math.abs(map.getBearing() - v.bearing) > 0.5 ||
+      Math.abs(map.getZoom() - v.zoom) > 0.05
+
+    if (centerMoved) {
+      map.flyTo({
+        center: [v.center[0], v.center[1]],
+        zoom: v.zoom,
+        pitch: v.pitch,
+        bearing: v.bearing,
+        duration: 900,
+      })
+    } else if (cameraRotatedOrZoomed) {
+      map.easeTo({
+        zoom: v.zoom,
+        pitch: v.pitch,
+        bearing: v.bearing,
+        duration: 750,
+      })
     }
   },
   { deep: true }

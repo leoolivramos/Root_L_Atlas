@@ -51,6 +51,9 @@ export const useMapStore = defineStore('map', () => {
   const mapReady = ref(false)
   const is3D = ref(false)
   const activeBasemap = ref<BasemapId>('osm')
+  const mapStyle = ref<string>(
+    import.meta.env.VITE_MAP_STYLE || 'https://demotiles.maplibre.org/style.json'
+  )
 
   // Painéis flutuantes (para manter o mapa limpo e desobstruído)
   const showLayers = ref(true)
@@ -58,6 +61,9 @@ export const useMapStore = defineStore('map', () => {
 
   function setViewport(v: Partial<MapViewport>) {
     viewport.value = { ...viewport.value, ...v }
+    if (v.pitch !== undefined) {
+      is3D.value = v.pitch > 10
+    }
   }
 
   function flyTo(center: [number, number], zoom?: number) {
@@ -80,7 +86,11 @@ export const useMapStore = defineStore('map', () => {
 
   function toggle3D() {
     is3D.value = !is3D.value
-    viewport.value = { ...viewport.value, pitch: is3D.value ? 45 : 0 }
+    viewport.value = {
+      ...viewport.value,
+      pitch: is3D.value ? 55 : 0,
+      bearing: is3D.value ? -15 : 0,
+    }
   }
 
   function setBasemap(id: BasemapId) {
@@ -106,6 +116,7 @@ export const useMapStore = defineStore('map', () => {
     mapReady: readonly(mapReady),
     is3D: readonly(is3D),
     activeBasemap: readonly(activeBasemap),
+    mapStyle: readonly(mapStyle),
     showLayers,
     showFilters,
     setViewport,
