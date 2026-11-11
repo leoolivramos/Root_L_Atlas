@@ -34,6 +34,8 @@ from tenacity import (
     wait_exponential,
 )
 
+import config as pipeline_config
+
 
 class IngestionManifest:
     """Manifesto de metadados gerado a cada operação de ingestão."""
@@ -86,42 +88,50 @@ class BaseConnector(ABC):
     def __init__(
         self,
         source_id: str,
-        bronze_base_path: str,
+        bronze_base_path: str | None = None,
         minio_endpoint: str | None = None,
         minio_access_key: str | None = None,
         minio_secret_key: str | None = None,
-        minio_bucket: str = "atlas-bronze",
-        minio_secure: bool = False,
+        minio_bucket: str | None = None,
+        minio_secure: bool | None = None,
     ) -> None:
         self.source_id = source_id
-        self.bronze_base_path = Path(bronze_base_path)
+        resolved_base = bronze_base_path or os.getenv("LAKEHOUSE_PATH", str(pipeline_config.LAKEHOUSE_PATH))
+        self.bronze_base_path = Path(resolved_base)
         self.bronze_path = self.bronze_base_path / self.source_id
         self.manifest_dir = self.bronze_base_path / "manifests"
         self.manifests_path = self.manifest_dir
 
+        resolved_bucket = minio_bucket or os.getenv("MINIO_BUCKET_BRONZE", pipeline_config.MINIO_BUCKET_BRONZE)
+        resolved_secure = (
+            minio_secure
+            if minio_secure is not None
+            else os.getenv("MINIO_SECURE", str(pipeline_config.MINIO_SECURE)).strip().lower() in ("true", "1", "yes")
+        )
+
         # MinIO client (opcional no desenvolvimento local)
         self._s3_client = None
         if minio_endpoint and minio_access_key and minio_secret_key:
-            protocol = "https" if minio_secure else "http"
+            protocol = "https" if resolved_secure else "http"
             self._s3_client = boto3.client(
                 "s3",
                 endpoint_url=f"{protocol}://{minio_endpoint}",
                 aws_access_key_id=minio_access_key,
                 aws_secret_access_key=minio_secret_key,
             )
-            self._minio_bucket = minio_bucket
+            self._minio_bucket = resolved_bucket
 
     @classmethod
     def from_env(cls, source_id: str, **kwargs: Any) -> "BaseConnector":
         """Cria conector a partir de variáveis de ambiente."""
         return cls(
             source_id=source_id,
-            bronze_base_path=os.getenv("LAKEHOUSE_PATH", "/data"),
-            minio_endpoint=os.getenv("MINIO_ENDPOINT"),
-            minio_access_key=os.getenv("MINIO_ACCESS_KEY") or os.getenv("MINIO_ROOT_USER"),
-            minio_secret_key=os.getenv("MINIO_SECRET_KEY") or os.getenv("MINIO_ROOT_PASSWORD"),
-            minio_bucket=os.getenv("MINIO_BUCKET_BRONZE", "atlas-bronze"),
-            minio_secure=os.getenv("MINIO_SECURE", "false").lower() == "true",
+            bronze_base_path=os.getenv("LAKEHOUSE_PATH", str(pipeline_config.LAKEHOUSE_PATH)),
+            minio_endpoint=os.getenv("MINIO_ENDPOINT", pipeline_config.MINIO_ENDPOINT),
+            minio_access_key=os.getenv("MINIO_ACCESS_KEY") or os.getenv("MINIO_ROOT_USER") or pipeline_config.MINIO_ACCESS_KEY,
+            minio_secret_key=os.getenv("MINIO_SECRET_KEY") or os.getenv("MINIO_ROOT_PASSWORD") or pipeline_config.MINIO_SECRET_KEY,
+            minio_bucket=os.getenv("MINIO_BUCKET_BRONZE", pipeline_config.MINIO_BUCKET_BRONZE),
+            minio_secure=os.getenv("MINIO_SECURE", str(pipeline_config.MINIO_SECURE)).strip().lower() in ("true", "1", "yes"),
             **kwargs,
         )
 
