@@ -583,28 +583,178 @@ def osm_highways_to_silver(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Silver: SINESP Ocorrências Criminais
+# Silver: SINESP Ocorrências Criminais (+ Cruzamento SESP-MT Dados Abertos)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def sinesp_to_silver(
     csv_path: Path,
     silver_path: Path,
+    sesp_silver_path: Path | None = None,
 ) -> Path:
-    """Transforma dados brutos do SINESP para Silver Parquet."""
+    """
+    Transforma dados brutos do SINESP para Silver Parquet e integra/cruza com
+    as ocorrências oficiais estaduais da SESP-MT (Portal de Dados Abertos MT)
+    quando disponíveis.
+    """
     logger.info(f"[SINESP→Silver] Lendo {csv_path.name}...")
     df = pd.read_csv(csv_path)
 
     df["co_municipio"] = df["co_municipio"].astype(str).str.strip()
     df["ano"] = df["ano"].astype(int)
     df["mes"] = df["mes"].astype(int)
-    df["fonte_id"] = "sinesp_vde_mun"
+    if "fonte_id" not in df.columns:
+        df["fonte_id"] = "sinesp_vde_mun"
     df["versao_processamento"] = "silver_v1"
+
+    # Cruzamento com SESP-MT se disponível
+    candidate_sesp = sesp_silver_path or (silver_path / "sesp_violencia_mt.parquet")
+    if candidate_sesp and candidate_sesp.exists():
+        try:
+            df_sesp = pd.read_parquet(candidate_sesp)
+            if not df_sesp.empty:
+                df = pd.concat([df, df_sesp], ignore_index=True)
+                df = df.drop_duplicates(
+                    subset=["ano", "mes", "co_municipio", "tipo_crime"],
+                    keep="last",
+                )
+                logger.info(
+                    f"  [Cruzamento SESP-MT] {len(df_sesp):,} séries municipais SESP-MT integradas à camada de segurança"
+                )
+        except Exception as exc:
+            logger.warning(f"  Não foi possível integrar SESP-MT Silver: {exc}")
 
     silver_path.mkdir(parents=True, exist_ok=True)
     output = silver_path / "sinesp_mt.parquet"
     df.to_parquet(output, index=False, compression="snappy")
     logger.success(f"[SINESP→Silver] Ocorrências Silver: {len(df):,} registros → {output}")
     return output
+
+
+def sesp_violencia_to_silver(
+    raw_path: Path,
+    silver_path: Path,
+    municipios_parquet: Path | None = None,
+) -> Path:
+    """
+    Transforma microdados de violência contra a mulher da SESP-MT (Portal de Dados
+    Abertos de MT) em série mensal municipal padronizada na camada Silver,
+    pronta para cruzamento com `ocorrencias_seguranca`.
+
+    REGRA ÉTICA: Mantém estritamente a resolução MUNICIPAL (`resolucao_original='municipio'`),
+    descartando bairro/local específico antes da persistência Silver.
+    """
+    logger.info(f"[SESP-MT→Silver] Lendo {raw_path.name}...")
+    if raw_path.suffix.lower() == ".parquet":
+        df_raw = pd.read_parquet(raw_path)
+    else:
+        from connectors.dadosabertos_mt_connector import read_xlsx_with_fallback
+        df_raw = read_xlsx_with_fallback(raw_path)
+
+    df_raw = normalize_all_columns(df_raw)
+
+    def _strip_accents(val: Any) -> str:
+        s = str(val or "").strip().upper()
+        return "".join(
+            c for c in unicodedata.normalize("NFD", s)
+            if unicodedata.category(c) != "Mn"
+        )
+
+    # Mapa de municípios (nome ASCII -> código IBGE 7 dígitos + nome oficial)
+    mun_lookup: dict[str, tuple[str, str]] = {
+        "CUIABA": ("5103403", "Cuiabá"),
+        "VARZEA GRANDE": ("5108402", "Várzea Grande"),
+        "RONDONOPOLIS": ("5107602", "Rondonópolis"),
+        "SINOP": ("5107909", "Sinop"),
+        "SORRISO": ("5107925", "Sorriso"),
+        "TANGARA DA SERRA": ("5107958", "Tangará da Serra"),
+        "CACERES": ("5102504", "Cáceres"),
+        "PRIMAVERA DO LESTE": ("5107040", "Primavera do Leste"),
+        "LUCAS DO RIO VERDE": ("5105259", "Lucas do Rio Verde"),
+        "BARRA DO GARCAS": ("5101803", "Barra do Garças"),
+        "ALTA FLORESTA": ("5100250", "Alta Floresta"),
+        "NOVA MUTUM": ("5106224", "Nova Mutum"),
+        "PONTES E LACERDA": ("5106752", "Pontes e Lacerda"),
+        "CAMPO NOVO DO PARECIS": ("5102637", "Campo Novo do Parecis"),
+        "JUINA": ("5105150", "Juína"),
+        "CAMPO VERDE": ("5102678", "Campo Verde"),
+        "PEIXOTO DE AZEVEDO": ("5106422", "Peixoto de Azevedo"),
+        "COLIDER": ("5103205", "Colíder"),
+        "GUARANTA DO NORTE": ("5104104", "Guarantã do Norte"),
+        "AGUA BOA": ("5100201", "Água Boa"),
+    }
+
+    if municipios_parquet and municipios_parquet.exists():
+        try:
+            mun_df = pd.read_parquet(municipios_parquet, columns=["cd_municipio", "nm_municipio"])
+            for _, r in mun_df.iterrows():
+                key = _strip_accents(r["nm_municipio"])
+                mun_lookup[key] = (str(r["cd_municipio"]).strip(), str(r["nm_municipio"]).strip())
+        except Exception as exc:
+            logger.warning(f"  Aviso ao carregar tabela de municípios para SESP-MT: {exc}")
+
+    # Identifica colunas de município, ano, mês e natureza
+    mun_col = next((c for c in ("municipio_fato", "municipio", "nm_municipio") if c in df_raw.columns), None)
+    ano_col = next((c for c in ("ano", "ano_fato", "ano_recurso") if c in df_raw.columns), None)
+    mes_col = next((c for c in ("mes_fato", "mes") if c in df_raw.columns), None)
+    cat_col = next((c for c in ("categoria_sesp", "natureza", "natureza_ocorrencia") if c in df_raw.columns), None)
+
+    if not mun_col:
+        raise ValueError(f"Coluna de município não encontrada em SESP-MT: {list(df_raw.columns)}")
+
+    df_raw["mun_key"] = df_raw[mun_col].apply(_strip_accents)
+    df_raw["co_municipio"] = df_raw["mun_key"].map(lambda k: mun_lookup.get(k, (None, None))[0])
+    df_raw["nm_municipio"] = df_raw["mun_key"].map(lambda k: mun_lookup.get(k, (None, None))[1])
+
+    # Remove registros sem município identificável em MT
+    df_valid = df_raw.dropna(subset=["co_municipio"]).copy()
+
+    if ano_col:
+        df_valid["ano"] = pd.to_numeric(df_valid[ano_col], errors="coerce").fillna(2024).astype(int)
+    else:
+        df_valid["ano"] = 2024
+
+    if mes_col:
+        df_valid["mes"] = pd.to_numeric(df_valid[mes_col], errors="coerce").fillna(1).clip(1, 12).astype(int)
+    elif "data_fato" in df_valid.columns:
+        # Converte serial Excel ou data ISO para mês
+        def _extract_month(v: Any) -> int:
+            if pd.isna(v):
+                return 1
+            s = str(v).strip()
+            if s.isdigit() and 40000 <= int(s) <= 50000:
+                dt = pd.Timestamp("1899-12-30") + pd.Timedelta(days=int(s))
+                return int(dt.month)
+            dt_parsed = pd.to_datetime(s, errors="coerce")
+            return int(dt_parsed.month) if pd.notna(dt_parsed) else 1
+
+        df_valid["mes"] = df_valid["data_fato"].apply(_extract_month)
+    else:
+        df_valid["mes"] = 1
+
+    if cat_col:
+        df_valid["tipo_crime"] = df_valid[cat_col].astype(str).str.strip()
+    else:
+        df_valid["tipo_crime"] = "Violência contra a Mulher (SESP-MT)"
+
+    # Agrega por (ano, mes, co_municipio, nm_municipio, tipo_crime)
+    agg_df = (
+        df_valid.groupby(["ano", "mes", "co_municipio", "nm_municipio", "tipo_crime"], as_index=False)
+        .size()
+        .rename(columns={"size": "qtd_ocorrencias"})
+    )
+    agg_df["qtd_vitimas"] = agg_df["qtd_ocorrencias"]
+    agg_df["qtd_vitimas_femininas"] = agg_df["qtd_ocorrencias"]
+    agg_df["qtd_vitimas_masculinas"] = 0
+    agg_df["resolucao_original"] = "municipio"
+    agg_df["fonte_id"] = "sesp_mt_violencia_mulher"
+    agg_df["versao_processamento"] = "silver_v1"
+
+    silver_path.mkdir(parents=True, exist_ok=True)
+    output = silver_path / "sesp_violencia_mt.parquet"
+    agg_df.to_parquet(output, index=False, compression="snappy")
+    logger.success(f"[SESP-MT→Silver] Série municipal consolidada: {len(agg_df):,} registros → {output}")
+    return output
+
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -747,4 +897,271 @@ def inpe_queimadas_to_silver(
     df.to_parquet(output, index=False, compression="snappy")
     logger.success(f"[INPE Queimadas→Silver] Focos Silver: {len(df):,} registros → {output}")
     return output
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Silver: SEPLAG-MT PIB dos Municípios (Cruzamento → municipios)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def seplag_pib_to_silver(
+    xlsx_path: Path,
+    silver_path: Path,
+) -> Path:
+    """
+    Transforma a planilha oficial de Produto Interno Bruto (PIB) dos Municípios
+    da SEPLAG-MT (Portal de Dados Abertos MT) para Silver Parquet.
+    """
+    from connectors.dadosabertos_mt_connector import read_xlsx_with_fallback
+    from schemas.dadosabertos_mt_schema import validate_pib_municipal_silver
+
+    logger.info(f"[SEPLAG-MT PIB→Silver] Lendo {xlsx_path.name}...")
+    df_raw = read_xlsx_with_fallback(xlsx_path)
+    df = normalize_all_columns(df_raw)
+
+    # Identifica colunas principais
+    ano_col = next((c for c in df.columns if c == "ano" or c.startswith("ano_")), "ano")
+    mun_col = next((c for c in df.columns if "codigo_do_municipio" in c or "cd_municipio" in c), None)
+    nm_col = next((c for c in df.columns if "nome_do_municipio" in c or "nm_municipio" in c), None)
+    rm_col = next((c for c in df.columns if "regiao_metropolitana" in c), None)
+    agro_col = next((c for c in df.columns if "agropecuaria" in c), None)
+    ind_col = next((c for c in df.columns if "industria" in c), None)
+    serv_col = next((c for c in df.columns if "servicos" in c), None)
+    adm_col = next((c for c in df.columns if "administracao" in c), None)
+    imp_col = next((c for c in df.columns if "impostos" in c), None)
+    pib_col = next(
+        (c for c in df.columns if "produto_interno_bruto" in c and "per_capita" not in c),
+        None,
+    )
+    pib_pc_col = next(
+        (c for c in df.columns if "produto_interno_bruto" in c and "per_capita" in c),
+        None,
+    )
+    ativ_col = next(
+        (c for c in df.columns if "atividade_com_maior_valor" in c),
+        None,
+    )
+
+    if not mun_col or not pib_col or not pib_pc_col:
+        raise ValueError(f"Colunas essenciais de PIB não encontradas em {xlsx_path}: {list(df.columns)}")
+
+    out = pd.DataFrame()
+    out["cd_municipio"] = df[mun_col].astype(str).str.strip().str.replace(r"\.0$", "", regex=True)
+    out["nm_municipio"] = df[nm_col].astype(str).str.strip() if nm_col else ""
+    out["ano_pib"] = pd.to_numeric(df[ano_col], errors="coerce").fillna(2021).astype(int)
+    out["regiao_metropolitana"] = (
+        df[rm_col].astype(str).str.strip().replace({"None": None, "nan": None, "": None})
+        if rm_col
+        else None
+    )
+
+    def _to_float(col_name: str | None) -> pd.Series:
+        if not col_name or col_name not in df.columns:
+            return pd.Series(0.0, index=df.index)
+        return pd.to_numeric(
+            df[col_name].astype(str).str.replace(",", "."),
+            errors="coerce",
+        ).fillna(0.0).round(2)
+
+    out["va_agropecuaria_mil_reais"] = _to_float(agro_col)
+    out["va_industria_mil_reais"] = _to_float(ind_col)
+    out["va_servicos_mil_reais"] = _to_float(serv_col)
+    out["va_administracao_publica_mil_reais"] = _to_float(adm_col)
+    out["impostos_liquidos_mil_reais"] = _to_float(imp_col)
+    out["pib_total_mil_reais"] = _to_float(pib_col)
+    out["pib_per_capita"] = _to_float(pib_pc_col)
+    out["atividade_principal"] = (
+        df[ativ_col].astype(str).str.strip().replace({"None": None, "nan": None, "": None})
+        if ativ_col
+        else None
+    )
+
+    import config as pipeline_config
+
+    uf_prefix = pipeline_config.TERRITORY_STATE_IBGE_CODE
+    out = out[out["cd_municipio"].str.startswith((uf_prefix, "51"))].copy()
+    out = out.drop_duplicates(subset=["cd_municipio", "ano_pib"], keep="last")
+    out["fonte_id"] = "seplag_mt_pib_municipios"
+    out["versao_processamento"] = "silver_v1"
+
+    out = validate_pib_municipal_silver(out)
+
+    silver_path.mkdir(parents=True, exist_ok=True)
+    output = silver_path / "pib_municipios_mt.parquet"
+    out.to_parquet(output, index=False, compression="snappy")
+    logger.success(f"[SEPLAG-MT PIB→Silver] Série PIB Municipal: {len(out):,} registros → {output}")
+    return output
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Silver: INTERMAT-MT Assentamentos Rurais (Nova Camada → assentamentos)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def intermat_assentamentos_to_silver(
+    raw_path: Path,
+    silver_path: Path,
+) -> Path:
+    """
+    Transforma o Shapefile de Assentamentos Rurais do INTERMAT-MT (Portal de
+    Dados Abertos de MT) em GeoParquet na camada Silver.
+    """
+    logger.info(f"[INTERMAT-MT→Silver] Lendo {raw_path.name}...")
+    gdf = gpd.read_file(raw_path, engine="pyogrio")
+    logger.info(f"  {len(gdf):,} assentamentos lidos. CRS: {gdf.crs}")
+
+    gdf = normalize_all_columns(gdf)
+    gdf = reproject_to_wgs84(gdf, source_epsg=EPSG_SIRGAS2000)
+    gdf, geom_report = validate_and_fix_geometries(gdf)
+    gdf, bbox_report = validate_coordinates_in_bbox(gdf, bbox=MT_BBOX)
+
+    # Normalização sintática dos campos do INTERMAT/INCRA
+    if "s_sipra" in gdf.columns:
+        gdf["cd_sipra"] = gdf["s_sipra"].astype(str).str.strip()
+    else:
+        gdf["cd_sipra"] = [f"MT-ASSENT-{i:04d}" for i in range(1, len(gdf) + 1)]
+
+    # Garante unicidade de cd_sipra (alguns assentamentos possuem múltiplos polígonos gleba)
+    if gdf["cd_sipra"].duplicated().any():
+        gdf = gdf.dissolve(by="cd_sipra", as_index=False, aggfunc="first")
+
+    gdf["nm_assentamento"] = (
+        gdf.get("s_no", pd.Series(["Assentamento Rural"] * len(gdf)))
+        .astype(str)
+        .str.strip()
+        .str.title()
+    )
+    gdf["co_municipio"] = (
+        gdf.get("s_mn_uf", pd.Series([None] * len(gdf)))
+        .astype(str)
+        .str.strip()
+        .replace({"None": None, "nan": None, "": None})
+    )
+    gdf["modalidade"] = (
+        gdf.get("s_md", pd.Series(["Tradicional"] * len(gdf)))
+        .astype(str)
+        .str.strip()
+    )
+    gdf["ato_legal"] = (
+        gdf.get("s_ato", pd.Series([None] * len(gdf)))
+        .astype(str)
+        .str.strip()
+        .replace({"None": None, "nan": None, "": None})
+    )
+    gdf["data_ato"] = (
+        gdf.get("s_dt_ato", pd.Series([None] * len(gdf)))
+        .astype(str)
+        .str.strip()
+        .replace({"None": None, "nan": None, "": None})
+    )
+    gdf["linha_credito"] = (
+        gdf.get("s_cred", pd.Series([None] * len(gdf)))
+        .astype(str)
+        .str.strip()
+        .replace({"None": None, "nan": None, "": None})
+    )
+    gdf["capacidade_familias"] = (
+        pd.to_numeric(gdf.get("s_cap", 0), errors="coerce").fillna(0).astype(int)
+    )
+    if "s_ato_h" in gdf.columns:
+        gdf["area_oficial_ha"] = (
+            pd.to_numeric(
+                gdf["s_ato_h"].astype(str).str.replace(".", "", regex=False).str.replace(",", ".", regex=False),
+                errors="coerce",
+            )
+            .fillna(0.0)
+            .round(2)
+        )
+    else:
+        gdf["area_oficial_ha"] = 0.0
+
+    gdf = add_centroid_column(gdf)
+    gdf = add_area_km2(gdf)
+    gdf["fonte_id"] = "intermat_mt_assentamentos"
+    gdf["versao_processamento"] = "silver_v1"
+
+    silver_path.mkdir(parents=True, exist_ok=True)
+    output = silver_path / "assentamentos_mt.parquet"
+    write_geoparquet_with_bbox(gdf, output)
+    logger.success(f"[INTERMAT-MT→Silver] Assentamentos Silver: {len(gdf):,} registros → {output}")
+    return output
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Silver: SEMA-MT Áreas de Uso Restrito (Nova Camada → areas_uso_restrito)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def sema_areas_restritas_to_silver(
+    raw_path: Path,
+    silver_path: Path,
+) -> Path:
+    """
+    Transforma o Shapefile de Áreas de Uso Restrito da SEMA-MT (Portal de
+    Dados Abertos de MT) em GeoParquet na camada Silver.
+    """
+    logger.info(f"[SEMA-MT→Silver] Lendo {raw_path.name}...")
+    gdf = gpd.read_file(raw_path, engine="pyogrio")
+    logger.info(f"  {len(gdf):,} áreas restritas lidas. CRS: {gdf.crs}")
+
+    gdf = normalize_all_columns(gdf)
+    gdf = reproject_to_wgs84(gdf)
+    gdf, geom_report = validate_and_fix_geometries(gdf)
+    gdf, bbox_report = validate_coordinates_in_bbox(gdf, bbox=MT_BBOX)
+
+    if "codigo_aru" in gdf.columns:
+        gdf["codigo_aru"] = pd.to_numeric(gdf["codigo_aru"], errors="coerce").fillna(0).astype(int)
+    else:
+        gdf["codigo_aru"] = np.arange(1, len(gdf) + 1, dtype=int)
+
+    if gdf["codigo_aru"].duplicated().any():
+        gdf = gdf.drop_duplicates(subset=["codigo_aru"], keep="first")
+
+    gdf["nm_area"] = (
+        gdf.get("nome", pd.Series(["Área de Uso Restrito"] * len(gdf)))
+        .astype(str)
+        .str.strip()
+        .str.title()
+    )
+    gdf["categoria"] = (
+        gdf.get("categoria", pd.Series(["Restrição Ambiental"] * len(gdf)))
+        .astype(str)
+        .str.strip()
+    )
+    gdf["jurisdicao"] = (
+        gdf.get("jurisdicao", pd.Series(["Estadual"] * len(gdf)))
+        .astype(str)
+        .str.strip()
+        .replace({"None": None, "nan": None, "": None})
+    )
+    gdf["origem"] = (
+        gdf.get("origem", pd.Series(["SEMA-MT"] * len(gdf)))
+        .astype(str)
+        .str.strip()
+        .replace({"None": None, "nan": None, "": None})
+    )
+    gdf["ato_legal"] = (
+        gdf.get("ato_legal", pd.Series([None] * len(gdf)))
+        .astype(str)
+        .str.strip()
+        .replace({"None": None, "nan": None, "": None})
+    )
+    gdf["area_oficial_ha"] = (
+        pd.to_numeric(gdf.get("area_ofici", 0.0), errors="coerce").fillna(0.0).round(2)
+    )
+    gdf["area_calculada_ha"] = (
+        pd.to_numeric(gdf.get("area_calcu", 0.0), errors="coerce").fillna(0.0).round(2)
+    )
+
+    gdf = add_centroid_column(gdf)
+    gdf = add_area_km2(gdf)
+    gdf["fonte_id"] = "sema_mt_areas_uso_restrito"
+    gdf["versao_processamento"] = "silver_v1"
+
+    silver_path.mkdir(parents=True, exist_ok=True)
+    output = silver_path / "areas_uso_restrito_mt.parquet"
+    write_geoparquet_with_bbox(gdf, output)
+    logger.success(f"[SEMA-MT→Silver] Áreas de Uso Restrito Silver: {len(gdf):,} registros → {output}")
+    return output
+
 

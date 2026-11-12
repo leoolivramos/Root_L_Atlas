@@ -148,8 +148,15 @@ def setores_to_gold(
     return output
 
 
-def generate_municipios_gold(gdf_setores: gpd.GeoDataFrame, gold_path: Path) -> Path:
-    """Gera a malha de municípios de MT a partir da dissolução dos setores censitários."""
+def generate_municipios_gold(
+    gdf_setores: gpd.GeoDataFrame,
+    gold_path: Path,
+    pib_silver_path: Path | None = None,
+) -> Path:
+    """
+    Gera a malha de municípios de MT a partir da dissolução dos setores censitários
+    e cruza com a série econômica do PIB dos Municípios da SEPLAG-MT (quando disponível).
+    """
     import unicodedata
     logger.info("[Gold] Gerando municípios a partir da dissolução dos setores censitários...")
 
@@ -192,8 +199,75 @@ def generate_municipios_gold(gdf_setores: gpd.GeoDataFrame, gold_path: Path) -> 
 
     output = gold_path / "municipios_mt.parquet"
     write_geoparquet_with_bbox(mun_gdf, output)
+
+    # Tenta enriquecer imediatamente com PIB SEPLAG-MT se já existir na camada Silver
+    candidate_pib = pib_silver_path or (
+        pipeline_config.LAKEHOUSE_PATH / "silver" / "economia" / "pib_municipios_mt.parquet"
+    )
+    if candidate_pib and candidate_pib.exists():
+        enrich_municipios_with_pib(output, candidate_pib)
+
     logger.success(f"[Gold] Municípios: {len(mun_gdf):,} registros → {output}")
     return output
+
+
+def enrich_municipios_with_pib(
+    municipios_gold_path: Path,
+    pib_silver_path: Path,
+) -> Path:
+    """
+    Cruza a malha Gold de municípios (`municipios_mt.parquet`) com os indicadores
+    econômicos oficiais da SEPLAG-MT (`pib_municipios_mt.parquet`), incorporando
+    o ano mais recente de PIB disponível por município.
+    """
+    if not municipios_gold_path.exists() or not pib_silver_path.exists():
+        return municipios_gold_path
+
+    logger.info("[Silver→Gold] Cruzando PIB Municipal SEPLAG-MT com municípios Gold...")
+    mun_gdf = gpd.read_parquet(municipios_gold_path)
+    pib_df = pd.read_parquet(pib_silver_path)
+
+    if pib_df.empty:
+        return municipios_gold_path
+
+    pib_latest = (
+        pib_df.sort_values(["cd_municipio", "ano_pib"], ascending=[True, True])
+        .drop_duplicates(subset=["cd_municipio"], keep="last")
+        .copy()
+    )
+
+    pib_cols = [
+        "cd_municipio",
+        "ano_pib",
+        "pib_total_mil_reais",
+        "pib_per_capita",
+        "va_agropecuaria_mil_reais",
+        "va_industria_mil_reais",
+        "va_servicos_mil_reais",
+        "va_administracao_publica_mil_reais",
+        "impostos_liquidos_mil_reais",
+        "regiao_metropolitana",
+        "atividade_principal",
+    ]
+    pib_cols_avail = [c for c in pib_cols if c in pib_latest.columns]
+
+    # Remove colunas anteriores de PIB caso seja reprocessamento
+    cols_to_drop = [c for c in pib_cols_avail if c != "cd_municipio" and c in mun_gdf.columns]
+    if cols_to_drop:
+        mun_gdf = mun_gdf.drop(columns=cols_to_drop)
+
+    mun_gdf["cd_municipio"] = mun_gdf["cd_municipio"].astype(str).str.strip()
+    pib_latest["cd_municipio"] = pib_latest["cd_municipio"].astype(str).str.strip()
+
+    merged = mun_gdf.merge(pib_latest[pib_cols_avail], on="cd_municipio", how="left")
+    merged_gdf = gpd.GeoDataFrame(merged, geometry="geometry", crs=mun_gdf.crs or "EPSG:4326")
+
+    write_geoparquet_with_bbox(merged_gdf, municipios_gold_path)
+    matched = merged_gdf["pib_per_capita"].notna().sum() if "pib_per_capita" in merged_gdf.columns else 0
+    logger.success(
+        f"[Gold] Municípios enriquecidos com PIB SEPLAG-MT: {matched:,}/{len(merged_gdf):,} municípios → {municipios_gold_path}"
+    )
+    return municipios_gold_path
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -700,5 +774,180 @@ def inpe_queimadas_to_gold(
     logger.success(f"[Gold] Resumo Municipal Queimadas: {len(resumo_df):,} registros → {resumo_output}")
 
     return focos_output, resumo_output
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Gold: Assentamentos Rurais — INTERMAT-MT (Nova Camada → assentamentos)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def assentamentos_to_gold(
+    silver_path: Path,
+    gold_path: Path,
+    municipios_gold_path: Path | None = None,
+) -> Path:
+    """
+    Transforma Assentamentos Rurais Silver (INTERMAT-MT) para o modelo canônico Gold,
+    associando o nome do município e garantindo geometria MultiPolygon.
+    """
+    from shapely.geometry import MultiPolygon, Polygon
+    from schemas.dadosabertos_mt_schema import validate_assentamentos_gold
+
+    logger.info("[Silver→Gold] Processando Assentamentos Rurais (INTERMAT-MT)...")
+    gdf = gpd.read_parquet(silver_path)
+
+    # Enriquecimento com nome oficial do município
+    if municipios_gold_path and municipios_gold_path.exists():
+        try:
+            mun_gdf = gpd.read_parquet(
+                municipios_gold_path,
+                columns=["cd_municipio", "nm_municipio", "geometry"],
+            )
+            mun_map = mun_gdf.set_index("cd_municipio")["nm_municipio"].to_dict()
+            gdf["nm_municipio"] = gdf["co_municipio"].map(mun_map)
+
+            # Fallback spatial join para feições sem co_municipio preenchido
+            missing_mask = gdf["nm_municipio"].isna()
+            if missing_mask.any():
+                centroids_gdf = gdf.loc[missing_mask, ["cd_sipra"]].copy()
+                centroids_gdf["geometry"] = gdf.loc[missing_mask].geometry.centroid
+                centroids_gdf = gpd.GeoDataFrame(centroids_gdf, geometry="geometry", crs="EPSG:4326")
+                joined = gpd.sjoin(
+                    centroids_gdf,
+                    mun_gdf[["cd_municipio", "nm_municipio", "geometry"]],
+                    how="left",
+                    predicate="within",
+                )
+                joined = joined.drop_duplicates(subset=["cd_sipra"], keep="first")
+                cd_map = joined.set_index("cd_sipra")["cd_municipio"].to_dict()
+                nm_map = joined.set_index("cd_sipra")["nm_municipio"].to_dict()
+                gdf.loc[missing_mask, "co_municipio"] = gdf.loc[missing_mask, "cd_sipra"].map(cd_map)
+                gdf.loc[missing_mask, "nm_municipio"] = gdf.loc[missing_mask, "cd_sipra"].map(nm_map)
+        except Exception as exc:
+            logger.warning(f"  Aviso ao associar municípios em assentamentos: {exc}")
+
+    if "nm_municipio" not in gdf.columns:
+        gdf["nm_municipio"] = None
+
+    gdf["geometry"] = gdf["geometry"].apply(
+        lambda g: MultiPolygon([g]) if isinstance(g, Polygon) else g
+    )
+    gdf["url_origem"] = (
+        "https://dadosabertos.mt.gov.br/dataset/assentamentos-julho-2024"
+    )
+    gdf["versao_processamento"] = "gold_v1"
+
+    gdf = validate_assentamentos_gold(gdf)
+
+    canonical_cols = [
+        "cd_sipra",
+        "nm_assentamento",
+        "co_municipio",
+        "nm_municipio",
+        "modalidade",
+        "capacidade_familias",
+        "area_oficial_ha",
+        "area_km2",
+        "ato_legal",
+        "data_ato",
+        "linha_credito",
+        "centroide",
+        "fonte_id",
+        "url_origem",
+        "versao_processamento",
+        "geometry",
+    ]
+    existing = [c for c in canonical_cols if c in gdf.columns]
+    gdf = gdf[existing]
+
+    gold_path.mkdir(parents=True, exist_ok=True)
+    output = gold_path / "assentamentos_rurais.parquet"
+    write_geoparquet_with_bbox(gdf, output)
+    logger.success(f"[Gold] Assentamentos Rurais: {len(gdf):,} registros → {output}")
+    return output
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Gold: Áreas de Uso Restrito — SEMA-MT (Nova Camada → areas_uso_restrito)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def areas_restritas_to_gold(
+    silver_path: Path,
+    gold_path: Path,
+    municipios_gold_path: Path | None = None,
+) -> Path:
+    """
+    Transforma Áreas de Uso Restrito Silver (SEMA-MT) para o modelo canônico Gold,
+    realizando spatial join com a malha municipal para identificar o município principal.
+    """
+    from shapely.geometry import MultiPolygon, Polygon
+    from schemas.dadosabertos_mt_schema import validate_areas_uso_restrito_gold
+
+    logger.info("[Silver→Gold] Processando Áreas de Uso Restrito (SEMA-MT)...")
+    gdf = gpd.read_parquet(silver_path)
+
+    if municipios_gold_path and municipios_gold_path.exists():
+        try:
+            mun_gdf = gpd.read_parquet(
+                municipios_gold_path,
+                columns=["cd_municipio", "nm_municipio", "geometry"],
+            )
+            centroids_gdf = gdf[["codigo_aru"]].copy()
+            centroids_gdf["geometry"] = gdf.geometry.centroid
+            centroids_gdf = gpd.GeoDataFrame(centroids_gdf, geometry="geometry", crs="EPSG:4326")
+            joined = gpd.sjoin(
+                centroids_gdf,
+                mun_gdf[["cd_municipio", "nm_municipio", "geometry"]],
+                how="left",
+                predicate="within",
+            )
+            joined = joined.drop_duplicates(subset=["codigo_aru"], keep="first")
+            gdf["co_municipio"] = gdf["codigo_aru"].map(joined.set_index("codigo_aru")["cd_municipio"].to_dict())
+            gdf["nm_municipio"] = gdf["codigo_aru"].map(joined.set_index("codigo_aru")["nm_municipio"].to_dict())
+        except Exception as exc:
+            logger.warning(f"  Aviso ao associar municípios em áreas de uso restrito: {exc}")
+
+    for col in ("co_municipio", "nm_municipio"):
+        if col not in gdf.columns:
+            gdf[col] = None
+
+    gdf["geometry"] = gdf["geometry"].apply(
+        lambda g: MultiPolygon([g]) if isinstance(g, Polygon) else g
+    )
+    gdf["url_origem"] = (
+        "https://dadosabertos.mt.gov.br/dataset/base-de-dados-geograficos-de-referencia-utilizados-na-sema-mt"
+    )
+    gdf["versao_processamento"] = "gold_v1"
+
+    gdf = validate_areas_uso_restrito_gold(gdf)
+
+    canonical_cols = [
+        "codigo_aru",
+        "nm_area",
+        "categoria",
+        "jurisdicao",
+        "origem",
+        "ato_legal",
+        "co_municipio",
+        "nm_municipio",
+        "area_oficial_ha",
+        "area_calculada_ha",
+        "area_km2",
+        "centroide",
+        "fonte_id",
+        "url_origem",
+        "versao_processamento",
+        "geometry",
+    ]
+    existing = [c for c in canonical_cols if c in gdf.columns]
+    gdf = gdf[existing]
+
+    gold_path.mkdir(parents=True, exist_ok=True)
+    output = gold_path / "areas_uso_restrito.parquet"
+    write_geoparquet_with_bbox(gdf, output)
+    logger.success(f"[Gold] Áreas de Uso Restrito: {len(gdf):,} registros → {output}")
+    return output
+
 
 
