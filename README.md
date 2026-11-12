@@ -12,8 +12,8 @@ O RootL Atlas não é um painel de visualização estático. É uma **plataforma
 - Ingere dados brutos de **IBGE, INEP, DATASUS, OpenStreetMap, INPE, MapBiomas e Portal de Dados Abertos de Mato Grosso (INTERMAT, SEMA, SEPLAG, SESP)** automaticamente
 - Preserva a **linhagem completa** de cada ponto de dado (origem, hash SHA-256, data de extração, URL)
 - Processa geometrias em três camadas de qualidade (**Bronze → Silver → Gold**)
-- Modela 10 entidades integradas com visualização bidimensional e extrusão 3D orientada a atributos
-- Gera métricas de **acessibilidade educacional** e cruzamentos socioeconômicos (PIB municipal e segurança)
+- Modela 13 entidades integradas com visualização bidimensional e extrusão 3D orientada a atributos
+- Gera métricas de **acessibilidade educacional** e cruzamentos socioeconômicos (PIB municipal, segurança, rendimento domiciliar e agropecuária)
 - Serve **Mosaicos Vetoriais (MVT)** em tempo real via PostGIS para o frontend MapLibre GL
 
 ---
@@ -177,6 +177,7 @@ make reset          # Para e apaga TODOS os volumes
 | [ADR-002](docs/adr/ADR-002-geoparquet-bbox-col.md) | GeoParquet + bbox_col | 26x mais rápido para filtros espaciais |
 | [ADR-003](docs/adr/ADR-003-mvt-postgis.md) | ST_AsMVT PostGIS | Zero serialização Python, <100ms P99 |
 | [ADR-004](docs/adr/ADR-004-integracao-dados-abertos-mt.md) | Dados Abertos MT | Segregação de novas camadas (INTERMAT, SEMA) vs cruzamentos (SEPLAG PIB, SESP) e resolução ética |
+| [ADR-005](docs/adr/ADR-005-integracao-downloads-estatisticas-ibge.md) | Downloads IBGE | Favelas, Quilombolas e Localidades como novas entidades; rendimento e agropecuária cruzados |
 
 ---
 
