@@ -235,6 +235,61 @@ def task_ingest_sema_areas_restritas() -> Path:
     return local_path
 
 
+@task(name="ingest-ibge-favelas", retries=3, retry_delay_seconds=60)
+def task_ingest_ibge_favelas() -> Path:
+    """Ingestão de Favelas e Comunidades Urbanas (Censo 2022) do IBGE."""
+    from connectors.ibge_downloads_connector import IBGEFavelasConnector
+
+    connector = IBGEFavelasConnector(bronze_base_path=str(BRONZE), **_minio_kwargs())
+    manifest = connector.extract_sync()
+    logger.info(f"IBGE Favelas Bronze: {manifest.local_path} | SHA256: {manifest.file_hash[:12]}...")
+    return Path(manifest.local_path)
+
+
+@task(name="ingest-ibge-quilombolas", retries=3, retry_delay_seconds=60)
+def task_ingest_ibge_quilombolas() -> Path:
+    """Ingestão de Territórios Quilombolas Delimitados (Censo 2022) do IBGE."""
+    from connectors.ibge_downloads_connector import IBGEQuilombolasConnector
+
+    connector = IBGEQuilombolasConnector(bronze_base_path=str(BRONZE), **_minio_kwargs())
+    manifest = connector.extract_sync()
+    logger.info(f"IBGE Quilombolas Bronze: {manifest.local_path} | SHA256: {manifest.file_hash[:12]}...")
+    return Path(manifest.local_path)
+
+
+@task(name="ingest-ibge-localidades", retries=3, retry_delay_seconds=60)
+def task_ingest_ibge_localidades() -> Path:
+    """Ingestão de Localidades e Sedes Municipais (2022) do IBGE."""
+    from connectors.ibge_downloads_connector import IBGELocalidadesConnector
+
+    connector = IBGELocalidadesConnector(bronze_base_path=str(BRONZE), **_minio_kwargs())
+    manifest = connector.extract_sync()
+    logger.info(f"IBGE Localidades Bronze: {manifest.local_path} | SHA256: {manifest.file_hash[:12]}...")
+    return Path(manifest.local_path)
+
+
+@task(name="ingest-ibge-rendimento", retries=3, retry_delay_seconds=60)
+def task_ingest_ibge_rendimento() -> Path:
+    """Ingestão de Rendimento do Responsável (Censo 2022) do IBGE."""
+    from connectors.ibge_downloads_connector import IBGERendimentoConnector
+
+    connector = IBGERendimentoConnector(bronze_base_path=str(BRONZE), **_minio_kwargs())
+    manifest = connector.extract_sync()
+    logger.info(f"IBGE Rendimento Bronze: {manifest.local_path} | SHA256: {manifest.file_hash[:12]}...")
+    return Path(manifest.local_path)
+
+
+@task(name="ingest-ibge-agropecuaria", retries=3, retry_delay_seconds=60)
+def task_ingest_ibge_agropecuaria() -> Path:
+    """Ingestão de Produção Agropecuária (PAM/PPM) do IBGE."""
+    from connectors.ibge_downloads_connector import IBGEAgropecuariaConnector
+
+    connector = IBGEAgropecuariaConnector(bronze_base_path=str(BRONZE), **_minio_kwargs())
+    manifest = connector.extract_sync()
+    logger.info(f"IBGE Agropecuária Bronze: {manifest.local_path} | SHA256: {manifest.file_hash[:12]}...")
+    return Path(manifest.local_path)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Tasks de Transformação Silver
 # ─────────────────────────────────────────────────────────────────────────────
@@ -386,6 +441,56 @@ def task_mapbiomas_to_silver(parquet_path: Path) -> Path:
     return mapbiomas_to_silver(
         parquet_path=parquet_path,
         silver_path=SILVER / "meio_ambiente",
+    )
+
+
+@task(name="ibge-favelas-bronze-to-silver")
+def task_ibge_favelas_to_silver(zip_path: Path) -> Path:
+    """Transforma polígonos de Favelas e Comunidades Urbanas (Censo 2022) para Silver."""
+    from transforms.bronze_to_silver import ibge_favelas_to_silver
+    return ibge_favelas_to_silver(
+        zip_path=zip_path,
+        silver_path=SILVER / "sociedade",
+    )
+
+
+@task(name="ibge-quilombolas-bronze-to-silver")
+def task_ibge_quilombolas_to_silver(zip_path: Path) -> Path:
+    """Transforma Territórios Quilombolas Delimitados (Censo 2022) para Silver."""
+    from transforms.bronze_to_silver import ibge_quilombolas_to_silver
+    return ibge_quilombolas_to_silver(
+        zip_path=zip_path,
+        silver_path=SILVER / "sociedade",
+    )
+
+
+@task(name="ibge-localidades-bronze-to-silver")
+def task_ibge_localidades_to_silver(zip_path: Path) -> Path:
+    """Transforma Localidades e Sedes Municipais (IBGE 2022) para Silver."""
+    from transforms.bronze_to_silver import ibge_localidades_to_silver
+    return ibge_localidades_to_silver(
+        zip_path=zip_path,
+        silver_path=SILVER / "territorio",
+    )
+
+
+@task(name="ibge-rendimento-bronze-to-silver")
+def task_ibge_rendimento_to_silver(zip_or_csv_path: Path) -> Path:
+    """Transforma Agregados de Rendimento do Responsável (Censo 2022) para Silver."""
+    from transforms.bronze_to_silver import ibge_rendimento_to_silver
+    return ibge_rendimento_to_silver(
+        zip_or_csv_path=zip_or_csv_path,
+        silver_path=SILVER / "socioeconomia",
+    )
+
+
+@task(name="ibge-agropecuaria-bronze-to-silver")
+def task_ibge_agropecuaria_to_silver(bronze_dir: Path) -> Path:
+    """Transforma estatísticas da PAM e PPM (IBGE) para Silver."""
+    from transforms.bronze_to_silver import ibge_agropecuaria_to_silver
+    return ibge_agropecuaria_to_silver(
+        bronze_dir=bronze_dir,
+        silver_path=SILVER / "agropecuaria",
     )
 
 
@@ -670,6 +775,91 @@ def task_load_areas_restritas(gold_parquet: Path) -> int:
     )
 
 
+@task(name="favelas-silver-to-gold")
+def task_favelas_to_gold(silver_parquet: Path) -> Path:
+    """Transforma Favelas e Comunidades Urbanas Silver → Gold."""
+    from transforms.silver_to_gold import favelas_to_gold
+    return favelas_to_gold(
+        silver_path=silver_parquet,
+        gold_path=GOLD / "sociedade",
+    )
+
+
+@task(name="quilombolas-silver-to-gold")
+def task_quilombolas_to_gold(silver_parquet: Path, municipios_gold: Path) -> Path:
+    """Transforma Territórios Quilombolas Silver → Gold."""
+    from transforms.silver_to_gold import quilombolas_to_gold
+    return quilombolas_to_gold(
+        silver_path=silver_parquet,
+        gold_path=GOLD / "sociedade",
+        municipios_gold_path=municipios_gold,
+    )
+
+
+@task(name="localidades-silver-to-gold")
+def task_localidades_to_gold(silver_parquet: Path) -> Path:
+    """Transforma Localidades e Sedes Municipais Silver → Gold."""
+    from transforms.silver_to_gold import localidades_to_gold
+    return localidades_to_gold(
+        silver_path=silver_parquet,
+        gold_path=GOLD / "territorio",
+    )
+
+
+@task(name="enrich-municipios-ibge-stats")
+def task_enrich_municipios_ibge(
+    municipios_gold: Path,
+    rendimento_silver: Path | None = None,
+    agro_silver: Path | None = None,
+) -> Path:
+    """Enriquece municípios Gold com Rendimento e Produção Agropecuária do IBGE."""
+    from transforms.silver_to_gold import enrich_municipios_with_ibge_stats
+    return enrich_municipios_with_ibge_stats(
+        municipios_gold_path=municipios_gold,
+        rendimento_silver_path=rendimento_silver,
+        agro_silver_path=agro_silver,
+    )
+
+
+@task(name="load-favelas-postgis")
+def task_load_favelas(gold_parquet: Path) -> int:
+    """Carrega Favelas e Comunidades Urbanas no PostGIS."""
+    from loaders.postgis_loader import load_geoparquet_to_postgis
+    return load_geoparquet_to_postgis(
+        parquet_path=gold_parquet,
+        table_name="favelas_comunidades_urbanas",
+        pk_column="cd_fcu",
+        database_url=DATABASE_URL,
+        if_exists="upsert",
+    )
+
+
+@task(name="load-quilombolas-postgis")
+def task_load_quilombolas(gold_parquet: Path) -> int:
+    """Carrega Territórios Quilombolas no PostGIS."""
+    from loaders.postgis_loader import load_geoparquet_to_postgis
+    return load_geoparquet_to_postgis(
+        parquet_path=gold_parquet,
+        table_name="territorios_quilombolas",
+        pk_column="cd_tq",
+        database_url=DATABASE_URL,
+        if_exists="upsert",
+    )
+
+
+@task(name="load-localidades-postgis")
+def task_load_localidades(gold_parquet: Path) -> int:
+    """Carrega Localidades e Sedes Municipais no PostGIS."""
+    from loaders.postgis_loader import load_geoparquet_to_postgis
+    return load_geoparquet_to_postgis(
+        parquet_path=gold_parquet,
+        table_name="localidades_ibge",
+        pk_column="cd_localidade",
+        database_url=DATABASE_URL,
+        if_exists="upsert",
+    )
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Fluxo Principal
 # ─────────────────────────────────────────────────────────────────────────────
@@ -873,7 +1063,14 @@ def _validate_catalog_and_schemas() -> None:
         AREAS_USO_RESTRITO_GOLD_SCHEMA,
         PIB_MUNICIPAL_SILVER_SCHEMA,
     )
-    logger.info("  Schemas Pandera (incluindo Dados Abertos MT): importados com sucesso ✓")
+    from schemas.ibge_downloads_schema import (
+        FAVELAS_GOLD_SCHEMA,
+        QUILOMBOLAS_GOLD_SCHEMA,
+        LOCALIDADES_GOLD_SCHEMA,
+        RENDIMENTO_SILVER_SCHEMA,
+        AGROPECUARIA_SILVER_SCHEMA,
+    )
+    logger.info("  Schemas Pandera (IBGE Downloads & Dados Abertos MT): importados com sucesso ✓")
     logger.success("dry_run OK — catálogo e schemas válidos")
 
 

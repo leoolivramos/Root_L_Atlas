@@ -492,6 +492,140 @@ sources:
       cron: "0 3 20 * *"
       retry_count: 3
 
+  - id: ibge_favelas_comunidades_urbanas
+    name: "Favelas e Comunidades Urbanas (Censo 2022)"
+    agency: "IBGE — Instituto Brasileiro de Geografia e Estatística"
+    domain: "vulnerabilidade_urbana"
+    format: "Shapefile"
+    spatial_resolution: "poligono_fcu"
+    update_frequency: "decenal"
+    crs: "EPSG:4674"
+    target_crs: "EPSG:4326"
+    scope:
+      state: "MT"
+      ibge_state_code: "51"
+    urls:
+      primary: "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Favelas_e_comunidades_urbanas_Resultados_do_universo/arquivos_vetoriais/poligonos_FCUs_shp.zip"
+      download_page: "https://www.ibge.gov.br/estatisticas/sociais/populacao/38167-censo-demografico-2022-favelas-e-comunidades-urbanas-resultados-do-universo.html"
+    bronze_path: "bronze/ibge/favelas_comunidades_urbanas/"
+    silver_table: "favelas_silver"
+    gold_table: "favelas_comunidades_urbanas"
+    primary_key: "cd_fcu"
+    canonical_pk: "cd_fcu"
+    validations:
+      - "cd_fcu is not null and unique"
+      - "geometry is valid and not empty"
+      - "area_km2 > 0"
+    schedule:
+      cron: "0 3 25 * *"
+      retry_count: 3
+
+  - id: ibge_territorios_quilombolas
+    name: "Territórios Quilombolas Oficialmente Delimitados (Censo 2022)"
+    agency: "IBGE — Instituto Brasileiro de Geografia e Estatística"
+    domain: "territorio_tradicional"
+    format: "Shapefile"
+    spatial_resolution: "poligono_quilombola"
+    update_frequency: "decenal_anual"
+    crs: "EPSG:4674"
+    target_crs: "EPSG:4326"
+    scope:
+      state: "MT"
+      ibge_state_code: "51"
+    urls:
+      primary: "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Quilombolas_Primeiros_resultados_do_universo/Arquivos_geoespaciais_vetoriais_2a_apuracao_20231222/BR_TQ_2a_apuracao_20231222.zip"
+      download_page: "https://www.ibge.gov.br/estatisticas/sociais/populacao/37494-censo-demografico-2022-quilombolas-primeiros-resultados-do-universo.html"
+    bronze_path: "bronze/ibge/territorios_quilombolas/"
+    silver_table: "quilombolas_silver"
+    gold_table: "territorios_quilombolas"
+    primary_key: "cd_tq"
+    canonical_pk: "cd_tq"
+    validations:
+      - "cd_tq is not null and unique"
+      - "geometry is valid and not empty"
+    schedule:
+      cron: "0 3 26 * *"
+      retry_count: 3
+
+  - id: ibge_localidades
+    name: "Localidades do Brasil — Sedes, Distritos, Vilas e Aldeias (2022)"
+    agency: "IBGE — Instituto Brasileiro de Geografia e Estatística"
+    domain: "estrutura_territorial"
+    format: "Shapefile"
+    spatial_resolution: "ponto_localidade"
+    update_frequency: "anual"
+    crs: "EPSG:4674"
+    target_crs: "EPSG:4326"
+    scope:
+      state: "MT"
+      ibge_state_code: "51"
+    urls:
+      primary: "https://geoftp.ibge.gov.br/organizacao_do_territorio/estrutura_territorial/localidades/Localidades_do_Brasil/2022/Localidades_Brasil_shp.zip"
+      download_page: "https://www.ibge.gov.br/geociencias/organizacao-do-territorio/estrutura-territorial/27385-localidades.html"
+    bronze_path: "bronze/ibge/localidades/"
+    silver_table: "localidades_silver"
+    gold_table: "localidades_ibge"
+    primary_key: "cd_localidade"
+    canonical_pk: "cd_localidade"
+    validations:
+      - "cd_localidade is not null and unique"
+      - "lat is between -20 and -7"
+      - "lon is between -62 and -49"
+    schedule:
+      cron: "0 3 27 * *"
+      retry_count: 3
+
+  - id: ibge_censo_2022_rendimento
+    name: "Rendimento Nominal Médio e Mediano do Responsável (Censo 2022)"
+    agency: "IBGE — Instituto Brasileiro de Geografia e Estatística"
+    domain: "socioeconomia"
+    format: "CSV"
+    spatial_resolution: "municipio"
+    update_frequency: "decenal"
+    scope:
+      state: "MT"
+      ibge_state_code: "51"
+    urls:
+      primary: "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios_Rendimento_do_Responsavel/Agregados_por_municipios_renda_responsavel_BR_20260508_csv.zip"
+      download_page: "https://www.ibge.gov.br/estatisticas/downloads-estatisticas.html"
+    bronze_path: "bronze/ibge/rendimento_responsavel/"
+    silver_table: "rendimento_silver"
+    gold_table: "municipios_mt"
+    primary_key: "cd_municipio"
+    canonical_pk: "cd_municipio"
+    validations:
+      - "cd_municipio is not null"
+      - "rendimento_medio_responsavel >= 0"
+    schedule:
+      cron: "0 3 28 * *"
+      retry_count: 3
+
+  - id: ibge_agropecuaria_mt
+    name: "Produção Agropecuária Municipal — PAM (Lavouras) e PPM (Bovinos)"
+    agency: "IBGE — Instituto Brasileiro de Geografia e Estatística"
+    domain: "agropecuaria"
+    format: "JSON (API REST SIDRA)"
+    spatial_resolution: "municipio"
+    update_frequency: "anual"
+    scope:
+      state: "MT"
+      ibge_state_code: "51"
+    urls:
+      primary: "https://apisidra.ibge.gov.br/values/t/5457/n6/in%20n3%2051/v/214,215/p/last%201/c782/40095,40096,40097"
+      download_page: "https://sidra.ibge.gov.br/pesquisa/pam/tabelas"
+    bronze_path: "bronze/ibge/agropecuaria/"
+    silver_table: "agropecuaria_silver"
+    gold_table: "municipios_mt"
+    primary_key: "cd_municipio"
+    canonical_pk: "cd_municipio"
+    validations:
+      - "cd_municipio is not null"
+      - "producao_soja_ton >= 0"
+      - "efetivo_bovinos_cabecas >= 0"
+    schedule:
+      cron: "0 3 29 * *"
+      retry_count: 3
+
 # ============================================================
 # Configurações globais do catálogo
 # ============================================================
