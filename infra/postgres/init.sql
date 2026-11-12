@@ -28,6 +28,17 @@ CREATE TABLE IF NOT EXISTS atlas.municipios_mt (
     sg_uf               VARCHAR(2)  NOT NULL DEFAULT 'MT',
     area_km2            NUMERIC(12, 4),
     populacao_2022      INTEGER,
+    -- Indicadores Econômicos Cruzados (SEPLAG-MT / IBGE PIB dos Municípios)
+    ano_pib                             SMALLINT,
+    pib_total_mil_reais                 NUMERIC(16, 2),
+    pib_per_capita                      NUMERIC(14, 2),
+    va_agropecuaria_mil_reais           NUMERIC(16, 2),
+    va_industria_mil_reais              NUMERIC(16, 2),
+    va_servicos_mil_reais               NUMERIC(16, 2),
+    va_administracao_publica_mil_reais  NUMERIC(16, 2),
+    impostos_liquidos_mil_reais         NUMERIC(16, 2),
+    regiao_metropolitana                TEXT,
+    atividade_principal                 TEXT,
     centroide           GEOMETRY(POINT, 4326),
     geom                GEOMETRY(MULTIPOLYGON, 4326) NOT NULL,
     -- Linhagem
@@ -39,6 +50,18 @@ CREATE TABLE IF NOT EXISTS atlas.municipios_mt (
     criado_em           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     atualizado_em       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Migração idempotente para bancos já inicializados
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS ano_pib SMALLINT;
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS pib_total_mil_reais NUMERIC(16, 2);
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS pib_per_capita NUMERIC(14, 2);
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS va_agropecuaria_mil_reais NUMERIC(16, 2);
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS va_industria_mil_reais NUMERIC(16, 2);
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS va_servicos_mil_reais NUMERIC(16, 2);
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS va_administracao_publica_mil_reais NUMERIC(16, 2);
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS impostos_liquidos_mil_reais NUMERIC(16, 2);
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS regiao_metropolitana TEXT;
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS atividade_principal TEXT;
 
 -- ============================================================
 -- TABELA: setores_censitarios
@@ -399,3 +422,78 @@ COMMENT ON TABLE atlas.focos_queimadas IS
 
 COMMENT ON TABLE atlas.queimadas_municipais_resumo IS
     'Agregações mensais de queimadas por município, bioma e intensidade térmica (FRP).';
+
+-- ============================================================
+-- TABELA: assentamentos_rurais
+-- Assentamentos Rurais de Mato Grosso — INTERMAT-MT / INCRA
+-- Portal de Dados Abertos MT (https://dadosabertos.mt.gov.br)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS atlas.assentamentos_rurais (
+    id                      SERIAL PRIMARY KEY,
+    cd_sipra                VARCHAR(32) NOT NULL UNIQUE,   -- Código SIPRA/INCRA (ex: MT-0788000)
+    nm_assentamento         TEXT        NOT NULL,
+    co_municipio            VARCHAR(7),
+    nm_municipio            TEXT,
+    modalidade              TEXT,                          -- Tradicional, Vila Rural, etc.
+    capacidade_familias     INTEGER     DEFAULT 0,
+    area_oficial_ha         NUMERIC(14, 2),
+    area_km2                NUMERIC(12, 4),
+    ato_legal               TEXT,
+    data_ato                VARCHAR(16),
+    linha_credito           TEXT,
+    centroide               GEOMETRY(POINT, 4326),
+    geom                    GEOMETRY(MULTIPOLYGON, 4326) NOT NULL,
+    -- Linhagem
+    fonte_id                TEXT        NOT NULL DEFAULT 'intermat_mt_assentamentos',
+    data_extracao           TIMESTAMPTZ DEFAULT NOW(),
+    hash_arquivo            TEXT,
+    url_origem              TEXT        DEFAULT 'https://dadosabertos.mt.gov.br/dataset/assentamentos-julho-2024',
+    versao_processamento    TEXT        DEFAULT 'gold_v1',
+    criado_em               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    atualizado_em           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE OR REPLACE TRIGGER trg_assentamentos_atualizado
+    BEFORE UPDATE ON atlas.assentamentos_rurais
+    FOR EACH ROW EXECUTE FUNCTION atlas.set_atualizado_em();
+
+COMMENT ON TABLE atlas.assentamentos_rurais IS
+    'Polígonos oficiais de Assentamentos Rurais do Estado de Mato Grosso publicados pelo INTERMAT-MT no Portal de Dados Abertos de MT.';
+
+-- ============================================================
+-- TABELA: areas_uso_restrito
+-- Áreas de Uso Restrito e Referência Ambiental — SEMA-MT
+-- Portal de Dados Abertos MT (https://dadosabertos.mt.gov.br)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS atlas.areas_uso_restrito (
+    id                      SERIAL PRIMARY KEY,
+    codigo_aru              INTEGER     NOT NULL UNIQUE,   -- Código oficial ARU SEMA-MT
+    nm_area                 TEXT        NOT NULL,
+    categoria               TEXT        NOT NULL,          -- Unidade de Conservação, Terra Indígena, etc.
+    jurisdicao              TEXT,                          -- Federal, Estadual, Municipal
+    origem                  TEXT,                          -- SEMA-MT, FUNAI, ICMBio, etc.
+    ato_legal               TEXT,
+    co_municipio            VARCHAR(7),
+    nm_municipio            TEXT,
+    area_oficial_ha         NUMERIC(14, 2),
+    area_calculada_ha       NUMERIC(14, 2),
+    area_km2                NUMERIC(12, 4),
+    centroide               GEOMETRY(POINT, 4326),
+    geom                    GEOMETRY(MULTIPOLYGON, 4326) NOT NULL,
+    -- Linhagem
+    fonte_id                TEXT        NOT NULL DEFAULT 'sema_mt_areas_uso_restrito',
+    data_extracao           TIMESTAMPTZ DEFAULT NOW(),
+    hash_arquivo            TEXT,
+    url_origem              TEXT        DEFAULT 'https://dadosabertos.mt.gov.br/dataset/base-de-dados-geograficos-de-referencia-utilizados-na-sema-mt',
+    versao_processamento    TEXT        DEFAULT 'gold_v1',
+    criado_em               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    atualizado_em           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE OR REPLACE TRIGGER trg_areas_uso_restrito_atualizado
+    BEFORE UPDATE ON atlas.areas_uso_restrito
+    FOR EACH ROW EXECUTE FUNCTION atlas.set_atualizado_em();
+
+COMMENT ON TABLE atlas.areas_uso_restrito IS
+    'Polígonos de Áreas de Uso Restrito (Unidades de Conservação e Terras Indígenas) da base geográfica de referência da SEMA-MT.';
+

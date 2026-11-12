@@ -257,6 +257,14 @@ BEGIN
             m.area_km2::float8 AS area_km2,
             m.populacao_2022,
             ROUND((m.populacao_2022 / NULLIF(m.area_km2, 0))::numeric, 2)::float8 AS densidade_demografica,
+            m.ano_pib,
+            m.pib_total_mil_reais::float8 AS pib_total_mil_reais,
+            m.pib_per_capita::float8 AS pib_per_capita,
+            m.va_agropecuaria_mil_reais::float8 AS va_agropecuaria_mil_reais,
+            m.va_industria_mil_reais::float8 AS va_industria_mil_reais,
+            m.va_servicos_mil_reais::float8 AS va_servicos_mil_reais,
+            m.regiao_metropolitana,
+            m.atividade_principal,
             (SELECT COUNT(*) FROM atlas.setores_censitarios s WHERE s.cd_municipio = m.cd_municipio)::int AS qt_setores,
             (SELECT COUNT(*) FROM atlas.escolas e WHERE e.co_municipio = m.cd_municipio)::int AS qt_escolas,
             (SELECT COUNT(*) FROM atlas.estabelecimentos_saude es WHERE es.co_municipio = m.cd_municipio)::int AS qt_estabelecimentos_saude,
@@ -448,6 +456,138 @@ BEGIN
         WHERE f.geom && ST_Transform(ST_TileEnvelope(p_z, p_x, p_y, margin => 0.03125), 4326)
           -- Em zooms menores que 8, priorizar satélite de referência ou focos de alta intensidade (FRP >= 30)
           AND (p_z >= 8 OR f.is_referencia = TRUE OR f.frp >= 30.0)
+    ) q
+    WHERE q.geom_mvt IS NOT NULL;
+
+    RETURN COALESCE(v_tile, ''::BYTEA);
+END;
+$$ LANGUAGE plpgsql STABLE PARALLEL SAFE;
+
+-- ────────────────────────────────────────────────────────────
+-- ÍNDICES & MVT — Assentamentos Rurais (INTERMAT-MT)
+-- ────────────────────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS idx_assentamentos_geom
+    ON atlas.assentamentos_rurais USING GIST (geom);
+
+CREATE INDEX IF NOT EXISTS idx_assentamentos_centroide
+    ON atlas.assentamentos_rurais USING GIST (centroide);
+
+CREATE INDEX IF NOT EXISTS idx_assentamentos_co_municipio
+    ON atlas.assentamentos_rurais (co_municipio);
+
+CREATE INDEX IF NOT EXISTS idx_assentamentos_nm_trgm
+    ON atlas.assentamentos_rurais USING GIN (nm_assentamento gin_trgm_ops);
+
+CREATE OR REPLACE FUNCTION atlas.get_mvt_assentamentos(
+    p_z INTEGER,
+    p_x INTEGER,
+    p_y INTEGER
+)
+RETURNS BYTEA AS $$
+DECLARE
+    v_tile BYTEA;
+BEGIN
+    IF p_z < 5 THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT ST_AsMVT(q.*, 'assentamentos', 4096, 'geom_mvt')
+    INTO v_tile
+    FROM (
+        SELECT
+            a.cd_sipra,
+            a.nm_assentamento,
+            a.co_municipio,
+            a.nm_municipio,
+            a.modalidade,
+            a.capacidade_familias,
+            a.area_oficial_ha::float8 AS area_oficial_ha,
+            a.area_km2::float8 AS area_km2,
+            a.ato_legal,
+            a.data_ato,
+            a.linha_credito,
+            a.fonte_id,
+            TO_CHAR(a.data_extracao, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS data_extracao,
+            a.url_origem,
+            a.versao_processamento,
+            ST_AsMVTGeom(
+                CASE
+                    WHEN p_z < 8 THEN ST_Simplify(ST_Transform(a.geom, 3857), 40)
+                    ELSE ST_Transform(a.geom, 3857)
+                END,
+                ST_TileEnvelope(p_z, p_x, p_y),
+                4096, 64, TRUE
+            ) AS geom_mvt
+        FROM atlas.assentamentos_rurais a
+        WHERE a.geom && ST_Transform(ST_TileEnvelope(p_z, p_x, p_y, margin => 0.03125), 4326)
+    ) q
+    WHERE q.geom_mvt IS NOT NULL;
+
+    RETURN COALESCE(v_tile, ''::BYTEA);
+END;
+$$ LANGUAGE plpgsql STABLE PARALLEL SAFE;
+
+-- ────────────────────────────────────────────────────────────
+-- ÍNDICES & MVT — Áreas de Uso Restrito (SEMA-MT)
+-- ────────────────────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS idx_areas_restritas_geom
+    ON atlas.areas_uso_restrito USING GIST (geom);
+
+CREATE INDEX IF NOT EXISTS idx_areas_restritas_centroide
+    ON atlas.areas_uso_restrito USING GIST (centroide);
+
+CREATE INDEX IF NOT EXISTS idx_areas_restritas_co_municipio
+    ON atlas.areas_uso_restrito (co_municipio);
+
+CREATE INDEX IF NOT EXISTS idx_areas_restritas_categoria
+    ON atlas.areas_uso_restrito (categoria);
+
+CREATE INDEX IF NOT EXISTS idx_areas_restritas_nm_trgm
+    ON atlas.areas_uso_restrito USING GIN (nm_area gin_trgm_ops);
+
+CREATE OR REPLACE FUNCTION atlas.get_mvt_areas_uso_restrito(
+    p_z INTEGER,
+    p_x INTEGER,
+    p_y INTEGER
+)
+RETURNS BYTEA AS $$
+DECLARE
+    v_tile BYTEA;
+BEGIN
+    IF p_z < 4 THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT ST_AsMVT(q.*, 'areas_uso_restrito', 4096, 'geom_mvt')
+    INTO v_tile
+    FROM (
+        SELECT
+            r.codigo_aru,
+            r.nm_area,
+            r.categoria,
+            r.jurisdicao,
+            r.origem,
+            r.ato_legal,
+            r.co_municipio,
+            r.nm_municipio,
+            r.area_oficial_ha::float8 AS area_oficial_ha,
+            r.area_calculada_ha::float8 AS area_calculada_ha,
+            r.area_km2::float8 AS area_km2,
+            r.fonte_id,
+            TO_CHAR(r.data_extracao, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS data_extracao,
+            r.url_origem,
+            r.versao_processamento,
+            ST_AsMVTGeom(
+                CASE
+                    WHEN p_z < 7 THEN ST_Simplify(ST_Transform(r.geom, 3857), 80)
+                    WHEN p_z < 9 THEN ST_Simplify(ST_Transform(r.geom, 3857), 30)
+                    ELSE ST_Transform(r.geom, 3857)
+                END,
+                ST_TileEnvelope(p_z, p_x, p_y),
+                4096, 64, TRUE
+            ) AS geom_mvt
+        FROM atlas.areas_uso_restrito r
+        WHERE r.geom && ST_Transform(ST_TileEnvelope(p_z, p_x, p_y, margin => 0.03125), 4326)
     ) q
     WHERE q.geom_mvt IS NOT NULL;
 
