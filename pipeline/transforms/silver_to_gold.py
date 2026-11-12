@@ -950,4 +950,243 @@ def areas_restritas_to_gold(
     return output
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Gold: Favelas e Comunidades Urbanas (Censo 2022)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def favelas_to_gold(
+    silver_path: Path,
+    gold_path: Path,
+) -> Path:
+    """
+    Transforma Favelas e Comunidades Urbanas Silver para o modelo canônico Gold.
+    Garante MultiPolygon, calcula bounding box e valida contrato Pandera.
+    """
+    from shapely.geometry import MultiPolygon, Polygon
+    from schemas.ibge_downloads_schema import validate_favelas_gold
+
+    logger.info("[Silver→Gold] Processando Favelas e Comunidades Urbanas...")
+    gdf = gpd.read_parquet(silver_path)
+
+    gdf["geometry"] = gdf["geometry"].apply(
+        lambda g: MultiPolygon([g]) if isinstance(g, Polygon) else g
+    )
+    gdf["url_origem"] = (
+        "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Favelas_e_comunidades_urbanas_Resultados_do_universo/"
+    )
+    gdf["versao_processamento"] = "gold_v1"
+
+    gdf = validate_favelas_gold(gdf)
+
+    canonical_cols = [
+        "cd_fcu",
+        "nm_fcu",
+        "co_municipio",
+        "nm_municipio",
+        "sigla_uf",
+        "area_ha",
+        "area_km2",
+        "centroide",
+        "fonte_id",
+        "url_origem",
+        "versao_processamento",
+        "geometry",
+    ]
+    existing = [c for c in canonical_cols if c in gdf.columns]
+    gdf = gdf[existing]
+
+    gold_path.mkdir(parents=True, exist_ok=True)
+    output = gold_path / "favelas_comunidades_urbanas.parquet"
+    write_geoparquet_with_bbox(gdf, output)
+    logger.success(f"[Gold] Favelas e Comunidades Urbanas: {len(gdf):,} registros → {output}")
+    return output
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Gold: Territórios Quilombolas (Censo 2022)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def quilombolas_to_gold(
+    silver_path: Path,
+    gold_path: Path,
+    municipios_gold_path: Path | None = None,
+) -> Path:
+    """
+    Transforma Territórios Quilombolas Silver para o modelo canônico Gold.
+    Realiza spatial join com a malha municipal se o município estiver ausente.
+    """
+    from shapely.geometry import MultiPolygon, Polygon
+    from schemas.ibge_downloads_schema import validate_quilombolas_gold
+
+    logger.info("[Silver→Gold] Processando Territórios Quilombolas...")
+    gdf = gpd.read_parquet(silver_path)
+
+    if municipios_gold_path and municipios_gold_path.exists():
+        try:
+            mun_gdf = gpd.read_parquet(
+                municipios_gold_path,
+                columns=["cd_municipio", "nm_municipio", "geometry"],
+            )
+            centroids_gdf = gdf[["cd_tq"]].copy()
+            centroids_gdf["geometry"] = gdf.geometry.centroid
+            centroids_gdf = gpd.GeoDataFrame(centroids_gdf, geometry="geometry", crs="EPSG:4326")
+            joined = gpd.sjoin(
+                centroids_gdf,
+                mun_gdf[["cd_municipio", "nm_municipio", "geometry"]],
+                how="left",
+                predicate="within",
+            )
+            joined = joined.drop_duplicates(subset=["cd_tq"], keep="first")
+            mun_map = joined.set_index("cd_tq")["cd_municipio"].to_dict()
+            nm_map = joined.set_index("cd_tq")["nm_municipio"].to_dict()
+
+            gdf["co_municipio"] = gdf["co_municipio"].fillna(gdf["cd_tq"].map(mun_map))
+            gdf["nm_municipio"] = gdf["nm_municipio"].fillna(gdf["cd_tq"].map(nm_map))
+        except Exception as exc:
+            logger.warning(f"  Aviso ao associar municípios em quilombolas: {exc}")
+
+    gdf["geometry"] = gdf["geometry"].apply(
+        lambda g: MultiPolygon([g]) if isinstance(g, Polygon) else g
+    )
+    gdf["url_origem"] = (
+        "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Quilombolas_Primeiros_resultados_do_universo/"
+    )
+    gdf["versao_processamento"] = "gold_v1"
+
+    gdf = validate_quilombolas_gold(gdf)
+
+    canonical_cols = [
+        "cd_tq",
+        "nm_comunidade",
+        "co_municipio",
+        "nm_municipio",
+        "status_delimitacao",
+        "sigla_uf",
+        "area_ha",
+        "area_km2",
+        "centroide",
+        "fonte_id",
+        "url_origem",
+        "versao_processamento",
+        "geometry",
+    ]
+    existing = [c for c in canonical_cols if c in gdf.columns]
+    gdf = gdf[existing]
+
+    gold_path.mkdir(parents=True, exist_ok=True)
+    output = gold_path / "territorios_quilombolas.parquet"
+    write_geoparquet_with_bbox(gdf, output)
+    logger.success(f"[Gold] Territórios Quilombolas: {len(gdf):,} registros → {output}")
+    return output
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Gold: Localidades e Sedes Municipais (Censo 2022)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def localidades_to_gold(
+    silver_path: Path,
+    gold_path: Path,
+) -> Path:
+    """
+    Transforma Localidades e Sedes Municipais Silver para o modelo canônico Gold.
+    """
+    from schemas.ibge_downloads_schema import validate_localidades_gold
+
+    logger.info("[Silver→Gold] Processando Localidades e Sedes Municipais...")
+    gdf = gpd.read_parquet(silver_path)
+
+    gdf["url_origem"] = (
+        "https://geoftp.ibge.gov.br/organizacao_do_territorio/estrutura_territorial/localidades/Localidades_do_Brasil/2022/"
+    )
+    gdf["versao_processamento"] = "gold_v1"
+
+    gdf = validate_localidades_gold(gdf)
+
+    canonical_cols = [
+        "cd_localidade",
+        "nm_localidade",
+        "categoria",
+        "subcategoria",
+        "co_municipio",
+        "nm_municipio",
+        "lat",
+        "lon",
+        "fonte_id",
+        "url_origem",
+        "versao_processamento",
+        "geometry",
+    ]
+    existing = [c for c in canonical_cols if c in gdf.columns]
+    gdf = gdf[existing]
+
+    gold_path.mkdir(parents=True, exist_ok=True)
+    output = gold_path / "localidades_ibge.parquet"
+    write_geoparquet_with_bbox(gdf, output)
+    logger.success(f"[Gold] Localidades do IBGE: {len(gdf):,} registros → {output}")
+    return output
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Gold: Enriquecimento de Municípios com Estatísticas IBGE (Rendimento & Agro)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def enrich_municipios_with_ibge_stats(
+    municipios_gold_path: Path,
+    rendimento_silver_path: Path | None = None,
+    agro_silver_path: Path | None = None,
+) -> Path:
+    """
+    Cruza e enriquece a camada canônica de Municípios com:
+    - Rendimento médio e mediano dos responsáveis pelo domicílio (Censo 2022)
+    - Produção agropecuária da PAM (soja, milho, algodão) e PPM (rebanho bovino)
+    """
+    logger.info("[Gold] Enriquecendo municípios com estatísticas do IBGE (Rendimento & Agropecuária)...")
+    gdf = gpd.read_parquet(municipios_gold_path)
+    gdf["cd_municipio"] = gdf["cd_municipio"].astype(str).str.strip()
+
+    # Enriquecimento com Rendimento
+    if rendimento_silver_path and rendimento_silver_path.exists():
+        try:
+            df_rend = pd.read_parquet(rendimento_silver_path)
+            df_rend["cd_municipio"] = df_rend["cd_municipio"].astype(str).str.strip()
+            cols_rend = [c for c in ["rendimento_medio_responsavel", "rendimento_mediano_responsavel"] if c in df_rend.columns]
+            if cols_rend:
+                for c in cols_rend:
+                    if c in gdf.columns:
+                        gdf = gdf.drop(columns=[c])
+                gdf = gdf.merge(
+                    df_rend[["cd_municipio"] + cols_rend],
+                    on="cd_municipio",
+                    how="left",
+                )
+                logger.info(f"  Rendimento domiciliar incorporado para {df_rend['cd_municipio'].nunique()} municípios.")
+        except Exception as e:
+            logger.warning(f"Erro ao cruzar rendimento em municípios: {e}")
+
+    # Enriquecimento com Agropecuária
+    if agro_silver_path and agro_silver_path.exists():
+        try:
+            df_agro = pd.read_parquet(agro_silver_path)
+            df_agro["cd_municipio"] = df_agro["cd_municipio"].astype(str).str.strip()
+            cols_agro = [c for c in ["producao_soja_ton", "producao_milho_ton", "producao_algodao_ton", "efetivo_bovinos_cabecas"] if c in df_agro.columns]
+            if cols_agro:
+                for c in cols_agro:
+                    if c in gdf.columns:
+                        gdf = gdf.drop(columns=[c])
+                gdf = gdf.merge(
+                    df_agro[["cd_municipio"] + cols_agro],
+                    on="cd_municipio",
+                    how="left",
+                )
+                logger.info(f"  Indicadores agropecuários incorporados para {df_agro['cd_municipio'].nunique()} municípios.")
+        except Exception as e:
+            logger.warning(f"Erro ao cruzar agropecuária em municípios: {e}")
+
+    write_geoparquet_with_bbox(gdf, municipios_gold_path)
+    logger.success(f"[Gold] Municípios enriquecidos com estatísticas IBGE: {len(gdf):,} registros.")
+    return municipios_gold_path
+
+
+
 
