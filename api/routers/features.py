@@ -193,6 +193,12 @@ async def get_municipio(
             m.va_servicos_mil_reais::float8 AS va_servicos_mil_reais,
             m.regiao_metropolitana,
             m.atividade_principal,
+            m.rendimento_medio_responsavel::float8 AS rendimento_medio_responsavel,
+            m.rendimento_mediano_responsavel::float8 AS rendimento_mediano_responsavel,
+            m.producao_soja_ton::float8 AS producao_soja_ton,
+            m.producao_milho_ton::float8 AS producao_milho_ton,
+            m.producao_algodao_ton::float8 AS producao_algodao_ton,
+            m.efetivo_bovinos_cabecas,
             (SELECT COUNT(*) FROM atlas.setores_censitarios s WHERE s.cd_municipio = m.cd_municipio)::int AS qt_setores,
             (SELECT COALESCE(SUM(s.domicilios_total), 0) FROM atlas.setores_censitarios s WHERE s.cd_municipio = m.cd_municipio)::int AS qt_domicilios,
             (SELECT COUNT(*) FROM atlas.escolas e WHERE e.co_municipio = m.cd_municipio)::int AS qt_escolas_total,
@@ -201,6 +207,9 @@ async def get_municipio(
             (SELECT COALESCE(SUM(qtd_ocorrencias), 0) FROM atlas.ocorrencias_seguranca os WHERE os.co_municipio = m.cd_municipio)::int AS qt_ocorrencias_seguranca,
             (SELECT COUNT(*) FROM atlas.assentamentos_rurais ar WHERE ar.co_municipio = m.cd_municipio)::int AS qt_assentamentos,
             (SELECT COUNT(*) FROM atlas.areas_uso_restrito aur WHERE aur.co_municipio = m.cd_municipio)::int AS qt_areas_uso_restrito,
+            (SELECT COUNT(*) FROM atlas.favelas_comunidades_urbanas fcu WHERE fcu.co_municipio = m.cd_municipio)::int AS qt_favelas,
+            (SELECT COUNT(*) FROM atlas.territorios_quilombolas tq WHERE tq.co_municipio = m.cd_municipio)::int AS qt_quilombolas,
+            (SELECT COUNT(*) FROM atlas.localidades_ibge loc WHERE loc.co_municipio = m.cd_municipio)::int AS qt_localidades,
             {geom_sql} AS geometry,
             m.fonte_id,
             m.data_extracao,
@@ -677,6 +686,163 @@ async def get_area_uso_restrito(
 
 
 @router.get(
+    "/favela/{cd_fcu}",
+    summary="Detalhe de Favela ou Comunidade Urbana (Censo 2022)",
+    response_class=ORJSONResponse,
+)
+async def get_favela(
+    cd_fcu: Annotated[str, Path(description="Código FCU da Favela ou Comunidade Urbana")],
+) -> dict:
+    """Retorna atributos completos de uma Favela e Comunidade Urbana com geometria e linhagem oficial."""
+    sql = """
+        SELECT
+            f.cd_fcu,
+            f.nm_fcu,
+            f.co_municipio,
+            f.nm_municipio,
+            f.sigla_uf,
+            f.area_ha::float8 AS area_ha,
+            f.area_km2::float8 AS area_km2,
+            f.total_domicilios,
+            f.total_pessoas,
+            ST_AsGeoJSON(ST_SimplifyPreserveTopology(f.geom, 0.0005), 6)::json AS geometry,
+            f.fonte_id,
+            f.data_extracao,
+            f.url_origem,
+            f.versao_processamento,
+            f.criado_em
+        FROM atlas.favelas_comunidades_urbanas f
+        WHERE f.cd_fcu = $1
+    """
+    async with get_connection() as conn:
+        row = await conn.fetchrow(sql, cd_fcu)
+
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Favela/Comunidade Urbana '{cd_fcu}' não encontrada")
+
+    data = dict(row)
+    geom = data.pop("geometry", None)
+
+    return {
+        "type": "Feature",
+        "id": cd_fcu,
+        "geometry": geom,
+        "properties": data,
+        "_lineage": {
+            "fonte_id": data.get("fonte_id") or "ibge_favelas_comunidades_urbanas",
+            "data_extracao": str(data.get("data_extracao", "")),
+            "url_origem": data.get("url_origem") or "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Favelas_e_comunidades_urbanas_Resultados_do_universo/",
+            "versao_processamento": data.get("versao_processamento") or "gold_v1",
+        },
+    }
+
+
+@router.get(
+    "/quilombola/{cd_tq}",
+    summary="Detalhe de Território Quilombola (Censo 2022)",
+    response_class=ORJSONResponse,
+)
+async def get_quilombola(
+    cd_tq: Annotated[str, Path(description="Código do Território Quilombola")],
+) -> dict:
+    """Retorna atributos completos de um Território Quilombola com geometria e linhagem oficial."""
+    sql = """
+        SELECT
+            t.cd_tq,
+            t.nm_comunidade,
+            t.co_municipio,
+            t.nm_municipio,
+            t.status_delimitacao,
+            t.sigla_uf,
+            t.area_ha::float8 AS area_ha,
+            t.area_km2::float8 AS area_km2,
+            t.total_moradores,
+            t.pop_quilombola,
+            ST_AsGeoJSON(ST_SimplifyPreserveTopology(t.geom, 0.0005), 6)::json AS geometry,
+            t.fonte_id,
+            t.data_extracao,
+            t.url_origem,
+            t.versao_processamento,
+            t.criado_em
+        FROM atlas.territorios_quilombolas t
+        WHERE t.cd_tq = $1
+    """
+    async with get_connection() as conn:
+        row = await conn.fetchrow(sql, cd_tq)
+
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Território Quilombola '{cd_tq}' não encontrado")
+
+    data = dict(row)
+    geom = data.pop("geometry", None)
+
+    return {
+        "type": "Feature",
+        "id": cd_tq,
+        "geometry": geom,
+        "properties": data,
+        "_lineage": {
+            "fonte_id": data.get("fonte_id") or "ibge_territorios_quilombolas",
+            "data_extracao": str(data.get("data_extracao", "")),
+            "url_origem": data.get("url_origem") or "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Quilombolas_Primeiros_resultados_do_universo/",
+            "versao_processamento": data.get("versao_processamento") or "gold_v1",
+        },
+    }
+
+
+@router.get(
+    "/localidade/{cd_localidade}",
+    summary="Detalhe de uma Localidade ou Sede (IBGE 2022)",
+    response_class=ORJSONResponse,
+)
+async def get_localidade(
+    cd_localidade: Annotated[str, Path(description="Código da Localidade")],
+) -> dict:
+    """Retorna atributos completos de uma Localidade do IBGE."""
+    sql = """
+        SELECT
+            l.cd_localidade,
+            l.nm_localidade,
+            l.categoria,
+            l.subcategoria,
+            l.co_municipio,
+            l.nm_municipio,
+            l.lat::float8 AS lat,
+            l.lon::float8 AS lon,
+            l.altitude_m::float8 AS altitude_m,
+            ST_AsGeoJSON(l.geom, 6)::json AS geometry,
+            l.fonte_id,
+            l.data_extracao,
+            l.url_origem,
+            l.versao_processamento,
+            l.criado_em
+        FROM atlas.localidades_ibge l
+        WHERE l.cd_localidade = $1
+    """
+    async with get_connection() as conn:
+        row = await conn.fetchrow(sql, cd_localidade)
+
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Localidade '{cd_localidade}' não encontrada")
+
+    data = dict(row)
+    geom = data.pop("geometry", None)
+
+    return {
+        "type": "Feature",
+        "id": cd_localidade,
+        "geometry": geom,
+        "properties": data,
+        "_lineage": {
+            "fonte_id": data.get("fonte_id") or "ibge_localidades",
+            "data_extracao": str(data.get("data_extracao", "")),
+            "url_origem": data.get("url_origem") or "https://geoftp.ibge.gov.br/organizacao_do_territorio/estrutura_territorial/localidades/Localidades_do_Brasil/2022/",
+            "versao_processamento": data.get("versao_processamento") or "gold_v1",
+        },
+    }
+
+
+@router.get(
     "/bbox",
     summary="Feições em Bounding Box",
     response_class=ORJSONResponse,
@@ -702,6 +868,9 @@ async def get_features_in_bbox(
         "malha_viaria": ("atlas.malha_viaria_osm", "osm_id::text", "geom"),
         "assentamentos": ("atlas.assentamentos_rurais", "cd_sipra", "geom"),
         "areas_uso_restrito": ("atlas.areas_uso_restrito", "codigo_aru::text", "geom"),
+        "favelas": ("atlas.favelas_comunidades_urbanas", "cd_fcu", "geom"),
+        "quilombolas": ("atlas.territorios_quilombolas", "cd_tq", "geom"),
+        "localidades": ("atlas.localidades_ibge", "cd_localidade", "geom"),
     }
 
     if layer not in table_map:

@@ -35,6 +35,9 @@ LAYER_FUNCTIONS = {
     "queimadas": ("atlas.get_mvt_queimadas", 5),
     "assentamentos": ("atlas.get_mvt_assentamentos", 5),
     "areas_uso_restrito": ("atlas.get_mvt_areas_uso_restrito", 4),
+    "favelas": ("atlas.get_mvt_favelas", 7),
+    "quilombolas": ("atlas.get_mvt_quilombolas", 5),
+    "localidades": ("atlas.get_mvt_localidades", 6),
 }
 
 CONTENT_TYPE_MVT = "application/vnd.mapbox-vector-tile"

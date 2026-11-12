@@ -214,6 +214,60 @@ CANONICAL_LAYER_METADATA: dict[str, dict[str, Any]] = {
         ),
         "tabela_gold": "atlas.areas_uso_restrito",
     },
+    "favelas": {
+        "fonte_id": "ibge_favelas_comunidades_urbanas",
+        "nome": "Favelas e Comunidades Urbanas — Censo 2022 (IBGE)",
+        "orgao": "IBGE — Instituto Brasileiro de Geografia e Estatística",
+        "dominio": "Vulnerabilidade Urbana & Habitação",
+        "resolucao_espacial": "Polígono (Comunidade / Território FCU)",
+        "frequencia_atualizacao": "Decenal",
+        "formato": "Shapefile Vetorial (Portal de Downloads IBGE)",
+        "crs": "EPSG:4674 (SIRGAS 2000) / EPSG:4326 (WGS 84)",
+        "url_origem": "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Favelas_e_comunidades_urbanas_Resultados_do_universo/arquivos_vetoriais/poligonos_FCUs_shp.zip",
+        "url_portal": "https://www.ibge.gov.br/estatisticas/sociais/populacao/38167-censo-demografico-2022-favelas-e-comunidades-urbanas-resultados-do-universo.html",
+        "licenca": "Dados Abertos Governamentais (CC-BY 4.0 / Domínio Público)",
+        "metodologia": (
+            "Mapeamento poligonal oficial do Censo 2022 delimitando favelas e comunidades urbanas com precariedade habitacional, "
+            "carência de serviços públicos e vulnerabilidade social no Estado de Mato Grosso."
+        ),
+        "tabela_gold": "atlas.favelas_comunidades_urbanas",
+    },
+    "quilombolas": {
+        "fonte_id": "ibge_territorios_quilombolas",
+        "nome": "Territórios Quilombolas Oficialmente Delimitados — Censo 2022 (IBGE)",
+        "orgao": "IBGE — Instituto Brasileiro de Geografia e Estatística",
+        "dominio": "Território Tradicional & Direitos Humanos",
+        "resolucao_espacial": "Polígono (Perímetro Oficial do Território)",
+        "frequencia_atualizacao": "Decenal / Anual",
+        "formato": "Shapefile Vetorial (Portal de Downloads IBGE)",
+        "crs": "EPSG:4674 (SIRGAS 2000) / EPSG:4326 (WGS 84)",
+        "url_origem": "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Quilombolas_Primeiros_resultados_do_universo/Arquivos_geoespaciais_vetoriais_2a_apuracao_20231222/BR_TQ_2a_apuracao_20231222.zip",
+        "url_portal": "https://www.ibge.gov.br/estatisticas/sociais/populacao/37494-censo-demografico-2022-quilombolas-primeiros-resultados-do-universo.html",
+        "licenca": "Dados Abertos Governamentais (CC-BY 4.0 / Domínio Público)",
+        "metodologia": (
+            "Polígonos georreferenciados de comunidades remanescentes de quilombos oficialmente delimitadas com ato legal "
+            "(Decreto, Portaria, RTID ou Titulado) no Estado de Mato Grosso."
+        ),
+        "tabela_gold": "atlas.territorios_quilombolas",
+    },
+    "localidades": {
+        "fonte_id": "ibge_localidades",
+        "nome": "Localidades do Brasil — Sedes, Distritos, Vilas e Aldeias (2022)",
+        "orgao": "IBGE — Instituto Brasileiro de Geografia e Estatística",
+        "dominio": "Estrutura Territorial & Toponímia",
+        "resolucao_espacial": "Ponto Geográfico (Coordenadas de Sede / Vila)",
+        "frequencia_atualizacao": "Anual",
+        "formato": "Shapefile Vetorial (Portal de Downloads IBGE)",
+        "crs": "EPSG:4674 (SIRGAS 2000) / EPSG:4326 (WGS 84)",
+        "url_origem": "https://geoftp.ibge.gov.br/organizacao_do_territorio/estrutura_territorial/localidades/Localidades_do_Brasil/2022/Localidades_Brasil_shp.zip",
+        "url_portal": "https://www.ibge.gov.br/geociencias/organizacao-do-territorio/estrutura-territorial/27385-localidades.html",
+        "licenca": "Dados Abertos Governamentais (CC-BY 4.0 / Domínio Público)",
+        "metodologia": (
+            "Base cartográfica de pontos de referência toponímica e administrativa (Cidades, Vilas, Povoados, Lugarejos e "
+            "Aldeias Indígenas) do IBGE em Mato Grosso."
+        ),
+        "tabela_gold": "atlas.localidades_ibge",
+    },
 }
 
 
@@ -280,6 +334,16 @@ async def get_layer_metadata(
             "intermat": "assentamentos",
             "sema": "areas_uso_restrito",
             "areas_restritas": "areas_uso_restrito",
+            "favela": "favelas",
+            "comunidades_urbanas": "favelas",
+            "fcu": "favelas",
+            "quilombo": "quilombolas",
+            "quilombola": "quilombolas",
+            "comunidade_quilombola": "quilombolas",
+            "localidade": "localidades",
+            "sedes": "localidades",
+            "vilas": "localidades",
+            "cidades": "localidades",
         }
         clean_id = synonyms.get(clean_id, clean_id)
 
