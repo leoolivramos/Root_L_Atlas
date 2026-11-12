@@ -8,7 +8,17 @@ export interface MapViewport {
   pitch: number
 }
 
-export type LayerId = 'municipios' | 'setores' | 'escolas' | 'saude' | 'viaria' | 'malha_viaria' | 'seguranca' | 'queimadas'
+export type LayerId =
+  | 'municipios'
+  | 'setores'
+  | 'escolas'
+  | 'saude'
+  | 'viaria'
+  | 'malha_viaria'
+  | 'seguranca'
+  | 'queimadas'
+  | 'assentamentos'
+  | 'areas_uso_restrito'
 
 export interface LayerConfig {
   id: LayerId

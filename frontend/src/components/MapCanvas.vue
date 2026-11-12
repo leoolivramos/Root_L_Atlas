@@ -52,6 +52,10 @@ const CLICKABLE_LAYERS = [
   'queimadas-circle',      // pontos MVT individuais de focos de queimada
   'queimadas-choropleth',  // polígono municipal agregado de queimadas
   'queimadas-extrusion',   // extrusão 3D de queimadas
+  'assentamentos-fill',
+  'assentamentos-extrusion',
+  'areas_uso_restrito-fill',
+  'areas_uso_restrito-extrusion',
 ]
 
 // ─── Inicialização do mapa ───────────────────────────────────────────────────
@@ -596,8 +600,14 @@ function addVectorLayer(cfg: LayerConfig) {
     return
   }
 
-  // Polígonos (setores, municípios)
+  // Polígonos (setores, municípios, assentamentos, áreas de uso restrito)
   const extrusionLayerId = `${cfg.id}-extrusion`
+  const sourceLayerName =
+    cfg.id === 'municipios'
+      ? 'municipios'
+      : cfg.id === 'setores'
+        ? 'setores_censitarios'
+        : cfg.id
   const colorExpr = cfg.id === 'setores'
     ? filtersStore.getAccessibilityColorExpression(filtersStore.accessibilityThresholdKm)
     : cfg.color
@@ -607,7 +617,7 @@ function addVectorLayer(cfg: LayerConfig) {
       id: fillLayerId,
       type: 'fill',
       source: sourceId,
-      'source-layer': cfg.id === 'municipios' ? 'municipios' : 'setores_censitarios',
+      'source-layer': sourceLayerName,
       minzoom: cfg.minZoom,
       maxzoom: cfg.maxZoom,
       paint: {
@@ -621,11 +631,36 @@ function addVectorLayer(cfg: LayerConfig) {
   }
 
   if (!map.getLayer(extrusionLayerId)) {
+    const heightExpr =
+      cfg.id === 'municipios'
+        ? [
+            '*',
+            ['sqrt', ['max', ['coalesce', ['to-number', ['get', 'populacao_2022']], 1000], 100]],
+            38,
+          ]
+        : cfg.id === 'assentamentos'
+          ? [
+              '*',
+              ['sqrt', ['max', ['coalesce', ['to-number', ['get', 'capacidade_familias']], 50], 10]],
+              180,
+            ]
+          : cfg.id === 'areas_uso_restrito'
+            ? [
+                '*',
+                ['sqrt', ['max', ['coalesce', ['to-number', ['get', 'area_km2']], 100], 10]],
+                120,
+              ]
+            : [
+                '*',
+                ['sqrt', ['max', ['coalesce', ['to-number', ['get', 'pop_total']], 100], 10]],
+                45,
+              ]
+
     map.addLayer({
       id: extrusionLayerId,
       type: 'fill-extrusion',
       source: sourceId,
-      'source-layer': cfg.id === 'municipios' ? 'municipios' : 'setores_censitarios',
+      'source-layer': sourceLayerName,
       minzoom: cfg.minZoom,
       maxzoom: cfg.maxZoom,
       paint: {
@@ -639,17 +674,7 @@ function addVectorLayer(cfg: LayerConfig) {
               500000, '#1e3a8a',
             ]
           : colorExpr) as any,
-        'fill-extrusion-height': cfg.id === 'municipios'
-          ? [
-              '*',
-              ['sqrt', ['max', ['coalesce', ['to-number', ['get', 'populacao_2022']], 1000], 100]],
-              38,
-            ]
-          : [
-              '*',
-              ['sqrt', ['max', ['coalesce', ['to-number', ['get', 'pop_total']], 100], 10]],
-              45,
-            ],
+        'fill-extrusion-height': heightExpr as any,
         'fill-extrusion-base': 0,
         'fill-extrusion-opacity': cfg.id === 'municipios' ? 0.55 : Math.min(0.9, cfg.opacity + 0.15),
         'fill-extrusion-vertical-gradient': true,
@@ -663,14 +688,21 @@ function addVectorLayer(cfg: LayerConfig) {
       id: lineLayerId,
       type: 'line',
       source: sourceId,
-      'source-layer': cfg.id === 'municipios' ? 'municipios' : 'setores_censitarios',
+      'source-layer': sourceLayerName,
       minzoom: cfg.minZoom,
       paint: {
-        'line-color': cfg.id === 'municipios' ? '#2563eb' : '#475569',
+        'line-color':
+          cfg.id === 'municipios'
+            ? '#2563eb'
+            : cfg.id === 'assentamentos'
+              ? '#ca8a04'
+              : cfg.id === 'areas_uso_restrito'
+                ? '#15803d'
+                : '#475569',
         'line-width': cfg.id === 'municipios'
           ? ['interpolate', ['linear'], ['zoom'], 4, 1.5, 8, 2.2, 14, 3.0]
-          : ['interpolate', ['linear'], ['zoom'], cfg.minZoom, 0.5, 14, 1.2],
-        'line-opacity': cfg.id === 'municipios' ? 0.95 : 0.7,
+          : ['interpolate', ['linear'], ['zoom'], cfg.minZoom, 0.8, 14, 1.8],
+        'line-opacity': cfg.id === 'municipios' ? 0.95 : 0.8,
       },
       layout: { visibility: cfg.visible ? 'visible' : 'none' },
     })
@@ -691,6 +723,8 @@ function handleLayerClick(e: maplibregl.MapMouseEvent & { features?: maplibregl.
     props['co_entidade'] ??
     props['co_cnes'] ??
     props['osm_id'] ??
+    props['cd_sipra'] ??
+    props['codigo_aru'] ??
     props['cd_municipio'] ??
     feat.id ??
     ''
@@ -725,6 +759,11 @@ function buildPopupHTML(layer: string, props: Record<string, unknown>): string {
             <span>População (Censo 2022)</span>
             <strong>${props['populacao_2022'] ? Number(props['populacao_2022']).toLocaleString('pt-BR') : '—'}</strong>
           </div>
+          ${props['pib_per_capita'] != null && Number(props['pib_per_capita']) > 0 ? `
+          <div class="clean-popup__row">
+            <span>PIB per capita (SEPLAG)</span>
+            <strong>R$ ${Number(props['pib_per_capita']).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}</strong>
+          </div>` : ''}
           ${props['densidade_demografica'] != null ? `
           <div class="clean-popup__row">
             <span>Densidade Demográfica</span>
@@ -1008,6 +1047,71 @@ function buildPopupHTML(layer: string, props: Record<string, unknown>): string {
           <div class="clean-popup__row">
             <span>Período</span>
             <strong>${anoTxt}${mesTxt}</strong>
+          </div>
+        </div>
+      </div>
+    `
+  }
+
+  if (layer === 'assentamentos') {
+    const areaHa = props['area_oficial_ha'] != null ? Number(props['area_oficial_ha']).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : '—'
+    const capFam = props['capacidade_familias'] != null ? Number(props['capacidade_familias']).toLocaleString('pt-BR') : '—'
+    return `
+      <div class="clean-popup">
+        <div class="clean-popup__badge" style="background: rgba(234, 179, 8, 0.14); color: #a16207;">Assentamento Rural (INTERMAT-MT)</div>
+        <h4 class="clean-popup__title">${props['nm_assentamento'] ?? 'Assentamento'}</h4>
+        <div class="clean-popup__rows">
+          <div class="clean-popup__row">
+            <span>Código SIPRA</span>
+            <strong>${props['cd_sipra'] ?? '—'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Município</span>
+            <strong>${props['nm_municipio'] ?? props['co_municipio'] ?? '—'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Modalidade</span>
+            <strong>${props['modalidade'] ?? 'Tradicional'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Capacidade</span>
+            <strong>${capFam} famílias</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Área Oficial</span>
+            <strong>${areaHa} ha</strong>
+          </div>
+        </div>
+      </div>
+    `
+  }
+
+  if (layer === 'areas_uso_restrito') {
+    const areaHa = props['area_calculada_ha'] != null ? Number(props['area_calculada_ha']).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : '—'
+    return `
+      <div class="clean-popup">
+        <div class="clean-popup__badge" style="background: rgba(22, 163, 74, 0.14); color: #15803d;">Área de Uso Restrito (SEMA-MT)</div>
+        <h4 class="clean-popup__title">${props['nm_area'] ?? 'Área Ambiental'}</h4>
+        <div class="clean-popup__rows">
+          <div class="clean-popup__row">
+            <span>Categoria</span>
+            <strong>${props['categoria'] ?? '—'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Jurisdição</span>
+            <strong>${props['jurisdicao'] ?? '—'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Órgão / Origem</span>
+            <strong>${props['origem'] ?? 'SEMA-MT'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Município Principal</span>
+            <strong>${props['nm_municipio'] ?? 'Mato Grosso'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Área Calculada</span>
+            <strong>${areaHa} ha</strong>
           </div>
         </div>
       </div>

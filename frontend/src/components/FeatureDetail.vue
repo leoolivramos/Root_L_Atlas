@@ -54,6 +54,46 @@
           <p class="accessibility-card__nota">{{ accessMetrics.nota_metodologica }}</p>
         </div>
 
+        <!-- Economia Municipal — PIB (SEPLAG-MT) -->
+        <div
+          v-if="feature.layer === 'municipios' && (feature.properties?.['pib_per_capita'] != null || feature.properties?.['pib_total_mil_reais'] != null)"
+          class="accessibility-card"
+        >
+          <div class="accessibility-card__header">
+            <div class="accessibility-card__title">
+              <AtlasIcon name="chart" :size="14" custom-class="acc-icon" />
+              <span>Economia Municipal — PIB (SEPLAG-MT)</span>
+            </div>
+            <span class="accessibility-card__method">{{ feature.properties?.['ano_pib'] ?? '2021' }}</span>
+          </div>
+          <div class="accessibility-card__body">
+            <div v-if="feature.properties?.['pib_per_capita'] != null" class="accessibility-card__row">
+              <span>PIB per capita</span>
+              <strong>R$ {{ fmtNum(Number(feature.properties['pib_per_capita']), 2) }}</strong>
+            </div>
+            <div v-if="feature.properties?.['pib_total_mil_reais'] != null" class="accessibility-card__row">
+              <span>PIB Total (preços correntes)</span>
+              <strong>R$ {{ fmtNum(Number(feature.properties['pib_total_mil_reais']) / 1000, 1) }} mi</strong>
+            </div>
+            <div v-if="feature.properties?.['va_agropecuaria_mil_reais'] != null" class="accessibility-card__row">
+              <span style="font-size: 0.72rem; color: #64748b;">VAB Agropecuária</span>
+              <strong style="font-size: 0.78rem;">R$ {{ fmtNum(Number(feature.properties['va_agropecuaria_mil_reais']) / 1000, 1) }} mi</strong>
+            </div>
+            <div v-if="feature.properties?.['va_industria_mil_reais'] != null" class="accessibility-card__row">
+              <span style="font-size: 0.72rem; color: #64748b;">VAB Indústria</span>
+              <strong style="font-size: 0.78rem;">R$ {{ fmtNum(Number(feature.properties['va_industria_mil_reais']) / 1000, 1) }} mi</strong>
+            </div>
+            <div v-if="feature.properties?.['va_servicos_mil_reais'] != null" class="accessibility-card__row">
+              <span style="font-size: 0.72rem; color: #64748b;">VAB Serviços</span>
+              <strong style="font-size: 0.78rem;">R$ {{ fmtNum(Number(feature.properties['va_servicos_mil_reais']) / 1000, 1) }} mi</strong>
+            </div>
+            <div v-if="feature.properties?.['atividade_principal']" class="accessibility-card__row">
+              <span style="font-size: 0.72rem; color: #64748b;">Atividade Principal</span>
+              <strong style="font-size: 0.74rem; text-align: right; max-width: 175px;">{{ feature.properties['atividade_principal'] }}</strong>
+            </div>
+          </div>
+        </div>
+
         <!-- Segurança Pública SINESP (municípios ou ponto de segurança) -->
         <div v-if="(feature.layer === 'municipios' || feature.layer === 'seguranca') && munSeguranca" class="accessibility-card">
           <div class="accessibility-card__header">
@@ -255,6 +295,8 @@ const LAYER_ICON_MAP: Record<string, IconName> = {
   malha_viaria: 'viaria',
   seguranca: 'shield',
   queimadas: 'flame',
+  assentamentos: 'landmark',
+  areas_uso_restrito: 'map',
 }
 
 const LAYER_LABELS: Record<string, string> = {
@@ -263,8 +305,10 @@ const LAYER_LABELS: Record<string, string> = {
   escolas: 'Escola (INEP)',
   saude: 'Saúde (CNES)',
   malha_viaria: 'Malha Viária (OSM)',
-  seguranca: 'Segurança (SINESP)',
+  seguranca: 'Segurança (SINESP + SESP-MT)',
   queimadas: 'Queimadas (INPE)',
+  assentamentos: 'Assentamento Rural (INTERMAT-MT)',
+  areas_uso_restrito: 'Área de Uso Restrito (SEMA-MT)',
 }
 
 interface LayerMetaInfo {
@@ -373,6 +417,32 @@ const FALLBACK_METAS: Record<string, LayerMetaInfo> = {
     licenca: 'Dados Abertos Governamentais (Domínio Público)',
     metodologia: 'Detecção termal de calor a partir de satélites ópticos (Aqua, Terra, NOAA). Contém potência radiativa do fogo (FRP) e risco de fogo.',
   },
+  assentamentos: {
+    fonte_id: 'intermat_mt_assentamentos',
+    nome: 'Assentamentos Rurais de Mato Grosso — INTERMAT/INCRA',
+    orgao: 'INTERMAT-MT — Instituto de Terras de Mato Grosso',
+    orgao_curto: 'INTERMAT-MT',
+    dominio: 'Regularização Fundiária & Território',
+    resolucao_espacial: 'Polígono (Assentamento Rural)',
+    frequencia_atualizacao: 'Semestral',
+    url_origem: 'https://dadosabertos.mt.gov.br/dataset/a6a35c28-b9b6-4a3d-ae6f-8b9ab07934fd/resource/a1e38467-c99c-4fb0-890c-748f25d0ce80/download/assentamentos-julho-2024.zip',
+    url_portal: 'https://dadosabertos.mt.gov.br/dataset/assentamentos-julho-2024',
+    licenca: 'Dados Abertos Governamentais — Estado de Mato Grosso',
+    metodologia: 'Malha poligonal oficial dos projetos de assentamento rural de Mato Grosso (INTERMAT/INCRA), com capacidade de famílias, área oficial e ato legal.',
+  },
+  areas_uso_restrito: {
+    fonte_id: 'sema_mt_areas_uso_restrito',
+    nome: 'Áreas de Uso Restrito e Referência Ambiental — SEMA-MT',
+    orgao: 'SEMA-MT — Secretaria de Estado de Meio Ambiente de Mato Grosso',
+    orgao_curto: 'SEMA-MT',
+    dominio: 'Meio Ambiente & Conservação',
+    resolucao_espacial: 'Polígono (UC / Terra Indígena)',
+    frequencia_atualizacao: 'Semestral',
+    url_origem: 'https://dadosabertos.mt.gov.br/dataset/f7dc7044-dec1-4dd3-a830-debd53bee60d/resource/d3387b10-1f47-454e-b645-4360ae317010/download/areas-de-uso-restrito.zip',
+    url_portal: 'https://dadosabertos.mt.gov.br/dataset/base-de-dados-geograficos-de-referencia-utilizados-na-sema-mt',
+    licenca: 'Dados Abertos Governamentais — Estado de Mato Grosso',
+    metodologia: 'Base geográfica oficial de referência da SEMA-MT contendo Unidades de Conservação e Terras Indígenas com ato legal, jurisdição e área calculada.',
+  },
 }
 
 const layerMetaRemote = ref<Record<string, any> | null>(null)
@@ -444,10 +514,18 @@ const primaryName = computed(() => {
   if (props.feature?.layer === 'municipios') {
     return (p?.['nm_municipio'] as string) ?? (p?.['municipio'] as string) ?? 'Município'
   }
+  if (props.feature?.layer === 'assentamentos') {
+    return (p?.['nm_assentamento'] as string) ?? `Assentamento ${p?.['cd_sipra'] ?? ''}`
+  }
+  if (props.feature?.layer === 'areas_uso_restrito') {
+    return (p?.['nm_area'] as string) ?? `Área Restrita ${p?.['codigo_aru'] ?? ''}`
+  }
   return (
     p?.['no_entidade'] ??
     p?.['no_fantasia'] ??
     p?.['nm_municipio'] ??
+    p?.['nm_assentamento'] ??
+    p?.['nm_area'] ??
     p?.['name'] ??
     p?.['highway'] ??
     p?.['cd_setor'] ??
@@ -467,12 +545,19 @@ const secondaryInfo = computed(() => {
     return parts.join(' · ')
   }
   if (props.feature?.layer === 'municipios') {
-    return `Mato Grosso · IBGE ${p?.['cd_municipio'] || props.feature?.id || ''}`
+    const rm = p?.['regiao_metropolitana'] ? ` · ${p['regiao_metropolitana']}` : ''
+    return `Mato Grosso · IBGE ${p?.['cd_municipio'] || props.feature?.id || ''}${rm}`
   }
   if (props.feature?.layer === 'saude') return p?.['nm_tp_unidade'] as string
   if (props.feature?.layer === 'malha_viaria') return (p?.['highway'] as string)?.toUpperCase()
-  if (props.feature?.layer === 'seguranca') return `Ocorrências SINESP · ${p?.['nm_municipio'] || ''}`
+  if (props.feature?.layer === 'seguranca') return `Ocorrências SINESP + SESP-MT · ${p?.['nm_municipio'] || ''}`
   if (props.feature?.layer === 'queimadas') return `Foco · ${p?.['bioma'] || ''} · Satélite ${p?.['satelite'] || ''}`
+  if (props.feature?.layer === 'assentamentos') {
+    return [p?.['modalidade'], p?.['nm_municipio'], p?.['cd_sipra']].filter(Boolean).join(' · ')
+  }
+  if (props.feature?.layer === 'areas_uso_restrito') {
+    return [p?.['categoria'], p?.['jurisdicao'], p?.['origem']].filter(Boolean).join(' · ')
+  }
   return null
 })
 
@@ -563,37 +648,28 @@ const quickMetrics = computed(() => {
       { label: 'Risco Fogo', value: p['risco_fogo'] != null ? Number(p['risco_fogo']).toFixed(2) : '—' },
     ]
   }
+  if (props.feature?.layer === 'assentamentos') {
+    return [
+      { label: 'Capacidade', value: p['capacidade_familias'] != null ? `${fmtNum(Number(p['capacidade_familias']))} fam.` : '—' },
+      { label: 'Área Oficial', value: p['area_oficial_ha'] != null ? `${fmtNum(Number(p['area_oficial_ha']), 1)} ha` : '—' },
+      { label: 'Área (km²)', value: p['area_km2'] != null ? fmtNum(Number(p['area_km2']), 1) : '—' },
+      { label: 'Crédito', value: (p['linha_credito'] as string) || '—' },
+    ]
+  }
+  if (props.feature?.layer === 'areas_uso_restrito') {
+    return [
+      { label: 'Categoria', value: (p['categoria'] as string) || '—' },
+      { label: 'Jurisdição', value: (p['jurisdicao'] as string) || '—' },
+      { label: 'Área Calc.', value: p['area_calculada_ha'] != null ? `${fmtNum(Number(p['area_calculada_ha']), 0)} ha` : '—' },
+      { label: 'Área (km²)', value: p['area_km2'] != null ? fmtNum(Number(p['area_km2']), 1) : '—' },
+    ]
+  }
   return []
 })
-
-const HIDDEN_PROPS = new Set([
-  'geometry', 'geom', 'centroide', 'fonte_id', 'url_origem',
-  'data_extracao', 'versao_processamento', 'criado_em', 'atualizado_em',
-])
-
-const filteredProps = computed(() => {
-  if (!props.feature?.properties) return {}
-  return Object.fromEntries(
-    Object.entries(props.feature.properties).filter(
-      ([k]) => !HIDDEN_PROPS.has(k) && k !== 'geometry'
-    )
-  )
-})
-
-function formatKey(key: string): string {
-  return key.replace(/_/g, ' ')
-}
 
 function fmtNum(v: number, decimals = 0): string {
   if (v == null || isNaN(v)) return '—'
   return v.toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
-}
-
-function formatValue(val: unknown): string {
-  if (val == null) return '—'
-  if (typeof val === 'boolean') return val ? 'Sim' : 'Não'
-  if (typeof val === 'number') return fmtNum(val)
-  return String(val)
 }
 
 // Carrega dados contextuais e metadados quando uma feição é selecionada

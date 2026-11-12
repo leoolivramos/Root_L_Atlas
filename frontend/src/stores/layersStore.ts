@@ -76,6 +76,26 @@ const DEFAULT_LAYERS: LayerConfig[] = [
     opacity: 0.9,
     color: '#f97316',
   },
+  {
+    id: 'assentamentos',
+    label: 'Assentamentos (INTERMAT)',
+    tileUrl: `${API}/tiles/assentamentos/{z}/{x}/{y}`,
+    minZoom: 5,
+    maxZoom: 18,
+    visible: false,
+    opacity: 0.65,
+    color: '#eab308',
+  },
+  {
+    id: 'areas_uso_restrito',
+    label: 'Áreas Restritas (SEMA)',
+    tileUrl: `${API}/tiles/areas_uso_restrito/{z}/{x}/{y}`,
+    minZoom: 4,
+    maxZoom: 18,
+    visible: false,
+    opacity: 0.55,
+    color: '#16a34a',
+  },
 ]
 
 export const useLayersStore = defineStore('layers', () => {
