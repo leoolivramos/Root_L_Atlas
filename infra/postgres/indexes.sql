@@ -265,6 +265,10 @@ BEGIN
             m.va_servicos_mil_reais::float8 AS va_servicos_mil_reais,
             m.regiao_metropolitana,
             m.atividade_principal,
+            m.rendimento_medio_responsavel::float8 AS rendimento_medio_responsavel,
+            m.producao_soja_ton::float8 AS producao_soja_ton,
+            m.producao_milho_ton::float8 AS producao_milho_ton,
+            m.efetivo_bovinos_cabecas,
             (SELECT COUNT(*) FROM atlas.setores_censitarios s WHERE s.cd_municipio = m.cd_municipio)::int AS qt_setores,
             (SELECT COUNT(*) FROM atlas.escolas e WHERE e.co_municipio = m.cd_municipio)::int AS qt_escolas,
             (SELECT COUNT(*) FROM atlas.estabelecimentos_saude es WHERE es.co_municipio = m.cd_municipio)::int AS qt_estabelecimentos_saude,
@@ -588,6 +592,190 @@ BEGIN
             ) AS geom_mvt
         FROM atlas.areas_uso_restrito r
         WHERE r.geom && ST_Transform(ST_TileEnvelope(p_z, p_x, p_y, margin => 0.03125), 4326)
+    ) q
+    WHERE q.geom_mvt IS NOT NULL;
+
+    RETURN COALESCE(v_tile, ''::BYTEA);
+END;
+$$ LANGUAGE plpgsql STABLE PARALLEL SAFE;
+
+-- ────────────────────────────────────────────────────────────
+-- ÍNDICES & MVT — Favelas e Comunidades Urbanas (Censo 2022)
+-- ────────────────────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS idx_favelas_geom
+    ON atlas.favelas_comunidades_urbanas USING GIST (geom);
+
+CREATE INDEX IF NOT EXISTS idx_favelas_centroide
+    ON atlas.favelas_comunidades_urbanas USING GIST (centroide);
+
+CREATE INDEX IF NOT EXISTS idx_favelas_co_municipio
+    ON atlas.favelas_comunidades_urbanas (co_municipio);
+
+CREATE INDEX IF NOT EXISTS idx_favelas_nm_trgm
+    ON atlas.favelas_comunidades_urbanas USING GIN (nm_fcu gin_trgm_ops);
+
+CREATE OR REPLACE FUNCTION atlas.get_mvt_favelas(
+    p_z INTEGER,
+    p_x INTEGER,
+    p_y INTEGER
+)
+RETURNS BYTEA AS $$
+DECLARE
+    v_tile BYTEA;
+BEGIN
+    IF p_z < 7 THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT ST_AsMVT(q.*, 'favelas', 4096, 'geom_mvt')
+    INTO v_tile
+    FROM (
+        SELECT
+            f.cd_fcu,
+            f.nm_fcu,
+            f.co_municipio,
+            f.nm_municipio,
+            f.sigla_uf,
+            f.area_ha::float8 AS area_ha,
+            f.area_km2::float8 AS area_km2,
+            f.total_domicilios,
+            f.total_pessoas,
+            f.fonte_id,
+            TO_CHAR(f.data_extracao, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS data_extracao,
+            f.url_origem,
+            f.versao_processamento,
+            ST_AsMVTGeom(
+                CASE
+                    WHEN p_z < 10 THEN ST_Simplify(ST_Transform(f.geom, 3857), 20)
+                    ELSE ST_Transform(f.geom, 3857)
+                END,
+                ST_TileEnvelope(p_z, p_x, p_y),
+                4096, 64, TRUE
+            ) AS geom_mvt
+        FROM atlas.favelas_comunidades_urbanas f
+        WHERE f.geom && ST_Transform(ST_TileEnvelope(p_z, p_x, p_y, margin => 0.03125), 4326)
+    ) q
+    WHERE q.geom_mvt IS NOT NULL;
+
+    RETURN COALESCE(v_tile, ''::BYTEA);
+END;
+$$ LANGUAGE plpgsql STABLE PARALLEL SAFE;
+
+-- ────────────────────────────────────────────────────────────
+-- ÍNDICES & MVT — Territórios Quilombolas (Censo 2022)
+-- ────────────────────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS idx_quilombolas_geom
+    ON atlas.territorios_quilombolas USING GIST (geom);
+
+CREATE INDEX IF NOT EXISTS idx_quilombolas_centroide
+    ON atlas.territorios_quilombolas USING GIST (centroide);
+
+CREATE INDEX IF NOT EXISTS idx_quilombolas_co_municipio
+    ON atlas.territorios_quilombolas (co_municipio);
+
+CREATE INDEX IF NOT EXISTS idx_quilombolas_nm_trgm
+    ON atlas.territorios_quilombolas USING GIN (nm_comunidade gin_trgm_ops);
+
+CREATE OR REPLACE FUNCTION atlas.get_mvt_quilombolas(
+    p_z INTEGER,
+    p_x INTEGER,
+    p_y INTEGER
+)
+RETURNS BYTEA AS $$
+DECLARE
+    v_tile BYTEA;
+BEGIN
+    IF p_z < 5 THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT ST_AsMVT(q.*, 'quilombolas', 4096, 'geom_mvt')
+    INTO v_tile
+    FROM (
+        SELECT
+            t.cd_tq,
+            t.nm_comunidade,
+            t.co_municipio,
+            t.nm_municipio,
+            t.status_delimitacao,
+            t.sigla_uf,
+            t.area_ha::float8 AS area_ha,
+            t.area_km2::float8 AS area_km2,
+            t.total_moradores,
+            t.pop_quilombola,
+            t.fonte_id,
+            TO_CHAR(t.data_extracao, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS data_extracao,
+            t.url_origem,
+            t.versao_processamento,
+            ST_AsMVTGeom(
+                CASE
+                    WHEN p_z < 8 THEN ST_Simplify(ST_Transform(t.geom, 3857), 40)
+                    ELSE ST_Transform(t.geom, 3857)
+                END,
+                ST_TileEnvelope(p_z, p_x, p_y),
+                4096, 64, TRUE
+            ) AS geom_mvt
+        FROM atlas.territorios_quilombolas t
+        WHERE t.geom && ST_Transform(ST_TileEnvelope(p_z, p_x, p_y, margin => 0.03125), 4326)
+    ) q
+    WHERE q.geom_mvt IS NOT NULL;
+
+    RETURN COALESCE(v_tile, ''::BYTEA);
+END;
+$$ LANGUAGE plpgsql STABLE PARALLEL SAFE;
+
+-- ────────────────────────────────────────────────────────────
+-- ÍNDICES & MVT — Localidades e Sedes Municipais (IBGE 2022)
+-- ────────────────────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS idx_localidades_geom
+    ON atlas.localidades_ibge USING GIST (geom);
+
+CREATE INDEX IF NOT EXISTS idx_localidades_co_municipio
+    ON atlas.localidades_ibge (co_municipio);
+
+CREATE INDEX IF NOT EXISTS idx_localidades_categoria
+    ON atlas.localidades_ibge (categoria);
+
+CREATE INDEX IF NOT EXISTS idx_localidades_nm_trgm
+    ON atlas.localidades_ibge USING GIN (nm_localidade gin_trgm_ops);
+
+CREATE OR REPLACE FUNCTION atlas.get_mvt_localidades(
+    p_z INTEGER,
+    p_x INTEGER,
+    p_y INTEGER
+)
+RETURNS BYTEA AS $$
+DECLARE
+    v_tile BYTEA;
+BEGIN
+    IF p_z < 6 THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT ST_AsMVT(q.*, 'localidades', 4096, 'geom_mvt')
+    INTO v_tile
+    FROM (
+        SELECT
+            l.cd_localidade,
+            l.nm_localidade,
+            l.categoria,
+            l.subcategoria,
+            l.co_municipio,
+            l.nm_municipio,
+            l.lat::float8 AS lat,
+            l.lon::float8 AS lon,
+            l.altitude_m::float8 AS altitude_m,
+            l.fonte_id,
+            TO_CHAR(l.data_extracao, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS data_extracao,
+            l.url_origem,
+            l.versao_processamento,
+            ST_AsMVTGeom(
+                ST_Transform(l.geom, 3857),
+                ST_TileEnvelope(p_z, p_x, p_y),
+                4096, 64, TRUE
+            ) AS geom_mvt
+        FROM atlas.localidades_ibge l
+        WHERE l.geom && ST_Transform(ST_TileEnvelope(p_z, p_x, p_y, margin => 0.03125), 4326)
     ) q
     WHERE q.geom_mvt IS NOT NULL;
 

@@ -497,3 +497,120 @@ CREATE OR REPLACE TRIGGER trg_areas_uso_restrito_atualizado
 COMMENT ON TABLE atlas.areas_uso_restrito IS
     'Polígonos de Áreas de Uso Restrito (Unidades de Conservação e Terras Indígenas) da base geográfica de referência da SEMA-MT.';
 
+-- ============================================================
+-- ENRIQUECIMENTO: Estatísticas IBGE (Rendimento & Agropecuária)
+-- ============================================================
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS rendimento_medio_responsavel NUMERIC(12, 2);
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS rendimento_mediano_responsavel NUMERIC(12, 2);
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS producao_soja_ton NUMERIC(14, 1);
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS producao_milho_ton NUMERIC(14, 1);
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS producao_algodao_ton NUMERIC(14, 1);
+ALTER TABLE atlas.municipios_mt ADD COLUMN IF NOT EXISTS efetivo_bovinos_cabecas INT;
+
+ALTER TABLE atlas.setores_censitarios ADD COLUMN IF NOT EXISTS rendimento_medio_responsavel NUMERIC(12, 2);
+ALTER TABLE atlas.setores_censitarios ADD COLUMN IF NOT EXISTS rendimento_mediano_responsavel NUMERIC(12, 2);
+
+-- ============================================================
+-- TABELA: favelas_comunidades_urbanas
+-- Favelas e Comunidades Urbanas — Censo 2022 (IBGE)
+-- https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/
+-- ============================================================
+CREATE TABLE IF NOT EXISTS atlas.favelas_comunidades_urbanas (
+    id                      SERIAL PRIMARY KEY,
+    cd_fcu                  VARCHAR(20) NOT NULL UNIQUE,      -- Código oficial da FCU (IBGE)
+    nm_fcu                  TEXT        NOT NULL,
+    co_municipio            VARCHAR(7)  NOT NULL REFERENCES atlas.municipios_mt(cd_municipio),
+    nm_municipio            TEXT        NOT NULL,
+    sigla_uf                VARCHAR(2)  DEFAULT 'MT',
+    area_ha                 NUMERIC(14, 2),
+    area_km2                NUMERIC(12, 4),
+    total_domicilios        INTEGER     DEFAULT 0,
+    total_pessoas           INTEGER     DEFAULT 0,
+    centroide               GEOMETRY(POINT, 4326),
+    geom                    GEOMETRY(MULTIPOLYGON, 4326) NOT NULL,
+    -- Linhagem
+    fonte_id                TEXT        NOT NULL DEFAULT 'ibge_favelas_comunidades_urbanas',
+    data_extracao           TIMESTAMPTZ DEFAULT NOW(),
+    hash_arquivo            TEXT,
+    url_origem              TEXT        DEFAULT 'https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Favelas_e_comunidades_urbanas_Resultados_do_universo/',
+    versao_processamento    TEXT        DEFAULT 'gold_v1',
+    criado_em               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    atualizado_em           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE OR REPLACE TRIGGER trg_favelas_atualizado
+    BEFORE UPDATE ON atlas.favelas_comunidades_urbanas
+    FOR EACH ROW EXECUTE FUNCTION atlas.set_atualizado_em();
+
+COMMENT ON TABLE atlas.favelas_comunidades_urbanas IS
+    'Polígonos oficiais de Favelas e Comunidades Urbanas (Censo 2022) do IBGE com indicadores de vulnerabilidade habitacional e urbana.';
+
+-- ============================================================
+-- TABELA: territorios_quilombolas
+-- Territórios Quilombolas Oficialmente Delimitados — Censo 2022 (IBGE)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS atlas.territorios_quilombolas (
+    id                      SERIAL PRIMARY KEY,
+    cd_tq                   VARCHAR(50) NOT NULL UNIQUE,      -- Código do Território Quilombola
+    nm_comunidade           TEXT        NOT NULL,
+    co_municipio            VARCHAR(7)  REFERENCES atlas.municipios_mt(cd_municipio),
+    nm_municipio            TEXT,
+    status_delimitacao      TEXT,                             -- Titulado, Decreto, Portaria, RTID
+    sigla_uf                VARCHAR(2)  DEFAULT 'MT',
+    area_ha                 NUMERIC(14, 2),
+    area_km2                NUMERIC(12, 4),
+    total_moradores         INTEGER     DEFAULT 0,
+    pop_quilombola          INTEGER     DEFAULT 0,
+    centroide               GEOMETRY(POINT, 4326),
+    geom                    GEOMETRY(MULTIPOLYGON, 4326) NOT NULL,
+    -- Linhagem
+    fonte_id                TEXT        NOT NULL DEFAULT 'ibge_territorios_quilombolas',
+    data_extracao           TIMESTAMPTZ DEFAULT NOW(),
+    hash_arquivo            TEXT,
+    url_origem              TEXT        DEFAULT 'https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Quilombolas_Primeiros_resultados_do_universo/',
+    versao_processamento    TEXT        DEFAULT 'gold_v1',
+    criado_em               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    atualizado_em           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE OR REPLACE TRIGGER trg_quilombolas_atualizado
+    BEFORE UPDATE ON atlas.territorios_quilombolas
+    FOR EACH ROW EXECUTE FUNCTION atlas.set_atualizado_em();
+
+COMMENT ON TABLE atlas.territorios_quilombolas IS
+    'Polígonos de Territórios Quilombolas Oficialmente Delimitados mapeados pelo Censo 2022 do IBGE em Mato Grosso.';
+
+-- ============================================================
+-- TABELA: localidades_ibge
+-- Localidades do Brasil (Sedes Municipais, Vilas e Aldeias 2022) — IBGE
+-- ============================================================
+CREATE TABLE IF NOT EXISTS atlas.localidades_ibge (
+    id                      SERIAL PRIMARY KEY,
+    cd_localidade           VARCHAR(50) NOT NULL UNIQUE,
+    nm_localidade           TEXT        NOT NULL,
+    categoria               TEXT        NOT NULL,              -- Cidade, Vila, Povoado, Lugarejo, Aldeia
+    subcategoria            TEXT,                              -- Sede Municipal, Sede Distrital, etc.
+    co_municipio            VARCHAR(7)  NOT NULL REFERENCES atlas.municipios_mt(cd_municipio),
+    nm_municipio            TEXT        NOT NULL,
+    lat                     NUMERIC(9, 6) NOT NULL,
+    lon                     NUMERIC(9, 6) NOT NULL,
+    altitude_m              NUMERIC(8, 2),
+    geom                    GEOMETRY(POINT, 4326) NOT NULL,
+    -- Linhagem
+    fonte_id                TEXT        NOT NULL DEFAULT 'ibge_localidades',
+    data_extracao           TIMESTAMPTZ DEFAULT NOW(),
+    hash_arquivo            TEXT,
+    url_origem              TEXT        DEFAULT 'https://geoftp.ibge.gov.br/organizacao_do_territorio/estrutura_territorial/localidades/Localidades_do_Brasil/2022/',
+    versao_processamento    TEXT        DEFAULT 'gold_v1',
+    criado_em               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    atualizado_em           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE OR REPLACE TRIGGER trg_localidades_atualizado
+    BEFORE UPDATE ON atlas.localidades_ibge
+    FOR EACH ROW EXECUTE FUNCTION atlas.set_atualizado_em();
+
+COMMENT ON TABLE atlas.localidades_ibge IS
+    'Pontos georreferenciados de cidades, sedes municipais, vilas e aldeias do IBGE no Estado de Mato Grosso.';
+
+
