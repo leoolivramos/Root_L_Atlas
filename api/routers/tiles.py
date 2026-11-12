@@ -33,6 +33,8 @@ LAYER_FUNCTIONS = {
     "saude": ("atlas.get_mvt_saude", settings.mvt_zoom_pontos_min),
     "malha_viaria": ("atlas.get_mvt_malha_viaria", 5),
     "queimadas": ("atlas.get_mvt_queimadas", 5),
+    "assentamentos": ("atlas.get_mvt_assentamentos", 5),
+    "areas_uso_restrito": ("atlas.get_mvt_areas_uso_restrito", 4),
 }
 
 CONTENT_TYPE_MVT = "application/vnd.mapbox-vector-tile"

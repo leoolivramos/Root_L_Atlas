@@ -50,20 +50,21 @@ CANONICAL_LAYER_METADATA: dict[str, dict[str, Any]] = {
         "tabela_gold": "atlas.setores_censitarios",
     },
     "municipios": {
-        "fonte_id": "ibge_censo_2022_populacao",
-        "nome": "População Residente Municipal — Censo Demográfico 2022",
-        "orgao": "IBGE — Instituto Brasileiro de Geografia e Estatística",
-        "dominio": "Demografia & Território",
+        "fonte_id": "ibge_censo_2022_populacao + seplag_mt_pib_municipios",
+        "nome": "Demografia & PIB Municipal — Censo IBGE 2022 + SEPLAG-MT (Dados Abertos MT)",
+        "orgao": "IBGE & SEPLAG-MT (Secretaria de Estado de Planejamento e Gestão)",
+        "dominio": "Demografia, Economia & Território",
         "resolucao_espacial": "Municipal (141 municípios de Mato Grosso)",
-        "frequencia_atualizacao": "Decenal / Estimativas Anuais",
-        "formato": "API SIDRA (Tabela 4709) & Malha Municipal Vetorial",
+        "frequencia_atualizacao": "Anual (PIB) / Decenal (Censo)",
+        "formato": "API SIDRA + Planilha Oficial PIB SEPLAG-MT (XLSX) + Malha Vetorial",
         "crs": "EPSG:4674 (SIRGAS 2000) / EPSG:4326 (WGS 84)",
-        "url_origem": f"https://apisidra.ibge.gov.br/values/t/4709/n6/in%20n3%20{settings.territory_state_ibge_code}/v/93/p/2022",
-        "url_portal": "https://sidra.ibge.gov.br/tabela/4709",
+        "url_origem": "https://dadosabertos.mt.gov.br/dataset/produto-interno-bruto-pib-dos-municipios",
+        "url_portal": "https://dadosabertos.mt.gov.br/dataset/",
         "licenca": "Dados Abertos Governamentais (CC-BY 4.0 / Domínio Público)",
         "metodologia": (
-            "População residente apurada no Censo Demográfico 2022 para todos os 141 municípios de Mato Grosso. "
-            "Cruzada com o cálculo geométrico de área territorial oficial para obtenção da densidade demográfica (hab/km²)."
+            "População residente apurada no Censo Demográfico 2022 cruzada 1:1 pelo geocódigo IBGE (7 dígitos) "
+            "com a série oficial do Produto Interno Bruto (PIB) dos Municípios publicada pela SEPLAG-MT no Portal "
+            "de Dados Abertos de MT (PIB total, PIB per capita e Valor Adicionado Bruto da Agropecuária, Indústria e Serviços)."
         ),
         "tabela_gold": "atlas.municipios_mt",
     },
@@ -123,20 +124,20 @@ CANONICAL_LAYER_METADATA: dict[str, dict[str, Any]] = {
         "tabela_gold": "atlas.malha_viaria_osm",
     },
     "seguranca": {
-        "fonte_id": "sinesp_vde_mun",
-        "nome": "Sistema Nacional de Informações de Segurança Pública (SINESP)",
-        "orgao": "Ministério da Justiça e Segurança Pública (MJSP)",
+        "fonte_id": "sinesp_vde_mun + sesp_mt_violencia_mulher",
+        "nome": "Segurança Pública — SINESP/MJSP + SESP-MT (Portal de Dados Abertos MT)",
+        "orgao": "Ministério da Justiça (MJSP) & SESP-MT (Secretaria de Estado de Segurança Pública)",
         "dominio": "Segurança Pública",
         "resolucao_espacial": "Municipal (Mato Grosso)",
         "frequencia_atualizacao": "Mensal",
-        "formato": "Dados Abertos CSV",
+        "formato": "Dados Abertos CSV (SINESP) + Planilhas Oficiais XLSX (SESP-MT)",
         "crs": "Sem geometria própria (associado ao polígono municipal)",
-        "url_origem": "https://www.gov.br/mj/pt-br/assuntos/sua-seguranca/seguranca-publica/sinesp-1/dados-abertos-sinesp",
-        "url_portal": "https://www.gov.br/mj/pt-br/assuntos/sua-seguranca/seguranca-publica/sinesp-1",
+        "url_origem": "https://dadosabertos.mt.gov.br/organization/secretaria-de-estado-de-seguranca-publica-sesp-mt",
+        "url_portal": "https://dadosabertos.mt.gov.br/dataset/",
         "licenca": "Dados Abertos Governamentais (Domínio Público)",
         "metodologia": (
-            "Registros consolidados de ocorrências policiais e vítimas por tipologia criminal (Homicídio doloso, Lesão corporal "
-            "seguida de morte, Roubo de veículo, Roubo seguido de morte, Roubo de carga, Furto de veículo, Estupro). "
+            "Registros consolidados de ocorrências policiais e vítimas por tipologia criminal (SINESP/MJSP) integrados "
+            "com as bases oficiais da SESP-MT (Feminicídios, Homicídios de Mulheres, Tentativas e Violência Doméstica). "
             "NOTA ÉTICA: A resolução máxima é estritamente MUNICIPAL. É proibido inferir localização pontual ou de bairro."
         ),
         "tabela_gold": "atlas.ocorrencias_seguranca",
@@ -176,6 +177,42 @@ CANONICAL_LAYER_METADATA: dict[str, dict[str, Any]] = {
             "profundo. Agrupada em classes temáticas como Formação Florestal, Savana, Pastagem, Soja, Algodão e Corpos d'Água."
         ),
         "tabela_gold": "atlas.cobertura_solo_mapbiomas",
+    },
+    "assentamentos": {
+        "fonte_id": "intermat_mt_assentamentos",
+        "nome": "Assentamentos Rurais de Mato Grosso — INTERMAT/INCRA",
+        "orgao": "INTERMAT-MT — Instituto de Terras de Mato Grosso",
+        "dominio": "Regularização Fundiária & Território",
+        "resolucao_espacial": "Polígono (Perímetro Oficial do Assentamento)",
+        "frequencia_atualizacao": "Semestral",
+        "formato": "Shapefile Vetorial (Portal de Dados Abertos MT)",
+        "crs": "EPSG:4674 (SIRGAS 2000) / EPSG:4326 (WGS 84)",
+        "url_origem": "https://dadosabertos.mt.gov.br/dataset/a6a35c28-b9b6-4a3d-ae6f-8b9ab07934fd/resource/a1e38467-c99c-4fb0-890c-748f25d0ce80/download/assentamentos-julho-2024.zip",
+        "url_portal": "https://dadosabertos.mt.gov.br/dataset/assentamentos-julho-2024",
+        "licenca": "Dados Abertos Governamentais — Estado de Mato Grosso",
+        "metodologia": (
+            "Malha poligonal oficial dos projetos de assentamento rural de Mato Grosso (Tradicional, Vila Rural, Casulo), "
+            "contendo código SIPRA/INCRA, ato legal de criação, capacidade de famílias assentadas, linha de crédito (PRONAF) e área oficial em hectares."
+        ),
+        "tabela_gold": "atlas.assentamentos_rurais",
+    },
+    "areas_uso_restrito": {
+        "fonte_id": "sema_mt_areas_uso_restrito",
+        "nome": "Áreas de Uso Restrito e Referência Ambiental — SEMA-MT",
+        "orgao": "SEMA-MT — Secretaria de Estado de Meio Ambiente de Mato Grosso",
+        "dominio": "Meio Ambiente & Conservação",
+        "resolucao_espacial": "Polígono (Unidades de Conservação e Terras Indígenas)",
+        "frequencia_atualizacao": "Semestral",
+        "formato": "Shapefile Vetorial (Portal de Dados Abertos MT)",
+        "crs": "SIRGAS 2000 Lambert Conformal Conic MT / EPSG:4326 (WGS 84)",
+        "url_origem": "https://dadosabertos.mt.gov.br/dataset/f7dc7044-dec1-4dd3-a830-debd53bee60d/resource/d3387b10-1f47-454e-b645-4360ae317010/download/areas-de-uso-restrito.zip",
+        "url_portal": "https://dadosabertos.mt.gov.br/dataset/base-de-dados-geograficos-de-referencia-utilizados-na-sema-mt",
+        "licenca": "Dados Abertos Governamentais — Estado de Mato Grosso",
+        "metodologia": (
+            "Base geográfica oficial de referência da SEMA-MT para licenciamento e monitoramento ambiental, englobando "
+            "Unidades de Conservação (Estaduais, Federais e Municipais) e Terras Indígenas com ato legal, jurisdição e área calculada."
+        ),
+        "tabela_gold": "atlas.areas_uso_restrito",
     },
 }
 
@@ -239,6 +276,10 @@ async def get_layer_metadata(
             "educacao": "escolas",
             "focos": "queimadas",
             "mapbiomas": "cobertura_solo",
+            "assentamento": "assentamentos",
+            "intermat": "assentamentos",
+            "sema": "areas_uso_restrito",
+            "areas_restritas": "areas_uso_restrito",
         }
         clean_id = synonyms.get(clean_id, clean_id)
 

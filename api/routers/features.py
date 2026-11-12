@@ -185,12 +185,22 @@ async def get_municipio(
             m.area_km2,
             m.populacao_2022,
             ROUND((m.populacao_2022 / NULLIF(m.area_km2, 0))::numeric, 2)::float8 AS densidade_demografica,
+            m.ano_pib,
+            m.pib_total_mil_reais::float8 AS pib_total_mil_reais,
+            m.pib_per_capita::float8 AS pib_per_capita,
+            m.va_agropecuaria_mil_reais::float8 AS va_agropecuaria_mil_reais,
+            m.va_industria_mil_reais::float8 AS va_industria_mil_reais,
+            m.va_servicos_mil_reais::float8 AS va_servicos_mil_reais,
+            m.regiao_metropolitana,
+            m.atividade_principal,
             (SELECT COUNT(*) FROM atlas.setores_censitarios s WHERE s.cd_municipio = m.cd_municipio)::int AS qt_setores,
             (SELECT COALESCE(SUM(s.domicilios_total), 0) FROM atlas.setores_censitarios s WHERE s.cd_municipio = m.cd_municipio)::int AS qt_domicilios,
             (SELECT COUNT(*) FROM atlas.escolas e WHERE e.co_municipio = m.cd_municipio)::int AS qt_escolas_total,
             (SELECT COUNT(*) FROM atlas.escolas e WHERE e.co_municipio = m.cd_municipio AND e.tp_dependencia IN (1,2,3))::int AS qt_escolas_publicas,
             (SELECT COUNT(*) FROM atlas.estabelecimentos_saude es WHERE es.co_municipio = m.cd_municipio)::int AS qt_estabelecimentos_saude,
             (SELECT COALESCE(SUM(qtd_ocorrencias), 0) FROM atlas.ocorrencias_seguranca os WHERE os.co_municipio = m.cd_municipio)::int AS qt_ocorrencias_seguranca,
+            (SELECT COUNT(*) FROM atlas.assentamentos_rurais ar WHERE ar.co_municipio = m.cd_municipio)::int AS qt_assentamentos,
+            (SELECT COUNT(*) FROM atlas.areas_uso_restrito aur WHERE aur.co_municipio = m.cd_municipio)::int AS qt_areas_uso_restrito,
             {geom_sql} AS geometry,
             m.fonte_id,
             m.data_extracao,
@@ -559,6 +569,114 @@ async def get_municipio_saude(
 
 
 @router.get(
+    "/assentamento/{cd_sipra}",
+    summary="Detalhe de um Assentamento Rural (INTERMAT-MT)",
+    response_class=ORJSONResponse,
+)
+async def get_assentamento(
+    cd_sipra: Annotated[str, Path(description="Código SIPRA/INCRA do assentamento")],
+) -> dict:
+    """Retorna atributos completos de um Assentamento Rural com geometria e linhagem oficial."""
+    sql = """
+        SELECT
+            a.cd_sipra,
+            a.nm_assentamento,
+            a.co_municipio,
+            a.nm_municipio,
+            a.modalidade,
+            a.capacidade_familias,
+            a.area_oficial_ha::float8 AS area_oficial_ha,
+            a.area_km2::float8 AS area_km2,
+            a.ato_legal,
+            a.data_ato,
+            a.linha_credito,
+            ST_AsGeoJSON(ST_SimplifyPreserveTopology(a.geom, 0.0005), 6)::json AS geometry,
+            a.fonte_id,
+            a.data_extracao,
+            a.url_origem,
+            a.versao_processamento,
+            a.criado_em
+        FROM atlas.assentamentos_rurais a
+        WHERE a.cd_sipra = $1
+    """
+    async with get_connection() as conn:
+        row = await conn.fetchrow(sql, cd_sipra)
+
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Assentamento '{cd_sipra}' não encontrado")
+
+    data = dict(row)
+    geom = data.pop("geometry", None)
+
+    return {
+        "type": "Feature",
+        "id": cd_sipra,
+        "geometry": geom,
+        "properties": data,
+        "_lineage": {
+            "fonte_id": data.get("fonte_id") or "intermat_mt_assentamentos",
+            "data_extracao": str(data.get("data_extracao", "")),
+            "url_origem": data.get("url_origem") or "https://dadosabertos.mt.gov.br/dataset/assentamentos-julho-2024",
+            "versao_processamento": data.get("versao_processamento") or "gold_v1",
+        },
+    }
+
+
+@router.get(
+    "/area_uso_restrito/{codigo_aru}",
+    summary="Detalhe de uma Área de Uso Restrito (SEMA-MT)",
+    response_class=ORJSONResponse,
+)
+async def get_area_uso_restrito(
+    codigo_aru: Annotated[int, Path(description="Código ARU da área de uso restrito")],
+) -> dict:
+    """Retorna atributos completos de uma Área de Uso Restrito (UC / Terra Indígena) da SEMA-MT."""
+    sql = """
+        SELECT
+            r.codigo_aru,
+            r.nm_area,
+            r.categoria,
+            r.jurisdicao,
+            r.origem,
+            r.ato_legal,
+            r.co_municipio,
+            r.nm_municipio,
+            r.area_oficial_ha::float8 AS area_oficial_ha,
+            r.area_calculada_ha::float8 AS area_calculada_ha,
+            r.area_km2::float8 AS area_km2,
+            ST_AsGeoJSON(ST_SimplifyPreserveTopology(r.geom, 0.0005), 6)::json AS geometry,
+            r.fonte_id,
+            r.data_extracao,
+            r.url_origem,
+            r.versao_processamento,
+            r.criado_em
+        FROM atlas.areas_uso_restrito r
+        WHERE r.codigo_aru = $1
+    """
+    async with get_connection() as conn:
+        row = await conn.fetchrow(sql, codigo_aru)
+
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Área de Uso Restrito '{codigo_aru}' não encontrada")
+
+    data = dict(row)
+    geom = data.pop("geometry", None)
+
+    return {
+        "type": "Feature",
+        "id": codigo_aru,
+        "geometry": geom,
+        "properties": data,
+        "_lineage": {
+            "fonte_id": data.get("fonte_id") or "sema_mt_areas_uso_restrito",
+            "data_extracao": str(data.get("data_extracao", "")),
+            "url_origem": data.get("url_origem") or "https://dadosabertos.mt.gov.br/dataset/base-de-dados-geograficos-de-referencia-utilizados-na-sema-mt",
+            "versao_processamento": data.get("versao_processamento") or "gold_v1",
+        },
+    }
+
+
+@router.get(
     "/bbox",
     summary="Feições em Bounding Box",
     response_class=ORJSONResponse,
@@ -569,7 +687,7 @@ async def get_municipio_saude(
     ),
 )
 async def get_features_in_bbox(
-    layer: str = Query(..., description="Camada: setores, escolas, saude, malha_viaria"),
+    layer: str = Query(..., description="Camada: setores, escolas, saude, malha_viaria, assentamentos, areas_uso_restrito"),
     xmin: float = Query(...),
     ymin: float = Query(...),
     xmax: float = Query(...),
@@ -582,6 +700,8 @@ async def get_features_in_bbox(
         "escolas": ("atlas.escolas", "co_entidade::text", "geom"),
         "saude": ("atlas.estabelecimentos_saude", "co_cnes", "geom"),
         "malha_viaria": ("atlas.malha_viaria_osm", "osm_id::text", "geom"),
+        "assentamentos": ("atlas.assentamentos_rurais", "cd_sipra", "geom"),
+        "areas_uso_restrito": ("atlas.areas_uso_restrito", "codigo_aru::text", "geom"),
     }
 
     if layer not in table_map:
