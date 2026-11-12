@@ -19,6 +19,9 @@ export type LayerId =
   | 'queimadas'
   | 'assentamentos'
   | 'areas_uso_restrito'
+  | 'favelas'
+  | 'quilombolas'
+  | 'localidades'
 
 export interface LayerConfig {
   id: LayerId

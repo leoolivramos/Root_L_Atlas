@@ -56,6 +56,10 @@ const CLICKABLE_LAYERS = [
   'assentamentos-extrusion',
   'areas_uso_restrito-fill',
   'areas_uso_restrito-extrusion',
+  'favelas-fill',
+  'favelas-extrusion',
+  'quilombolas-fill',
+  'quilombolas-extrusion',
 ]
 
 // ─── Inicialização do mapa ───────────────────────────────────────────────────
@@ -527,26 +531,34 @@ function addVectorLayer(cfg: LayerConfig) {
     })
   }
 
-  // Pontos (escolas, saúde)
-  if (cfg.id === 'escolas' || cfg.id === 'saude') {
+  // Pontos (escolas, saúde, localidades)
+  if (cfg.id === 'escolas' || cfg.id === 'saude' || cfg.id === 'localidades') {
     if (!map.getLayer(circleLayerId)) {
       map.addLayer({
         id: circleLayerId,
         type: 'circle',
         source: sourceId,
-        'source-layer': cfg.id,
+        'source-layer': cfg.id === 'localidades' ? 'localidades' : cfg.id,
         minzoom: cfg.minZoom,
         paint: {
-          'circle-radius': [
-            'interpolate', ['linear'], ['zoom'],
-            8, 4.0,
-            10, 6.0,
-            14, 9.0,
-            18, 14.0,
-          ],
+          'circle-radius': cfg.id === 'localidades'
+            ? [
+                'interpolate', ['linear'], ['zoom'],
+                6, 2.5,
+                8, 4.0,
+                11, 6.0,
+                14, 9.0,
+              ]
+            : [
+                'interpolate', ['linear'], ['zoom'],
+                8, 4.0,
+                10, 6.0,
+                14, 9.0,
+                18, 14.0,
+              ],
           'circle-color': cfg.color,
           'circle-stroke-color': '#ffffff',
-          'circle-stroke-width': 2,
+          'circle-stroke-width': cfg.id === 'localidades' ? 1.5 : 2,
           'circle-opacity': cfg.opacity,
         },
         layout: { visibility: cfg.visible ? 'visible' : 'none' },
@@ -650,7 +662,19 @@ function addVectorLayer(cfg: LayerConfig) {
                 ['sqrt', ['max', ['coalesce', ['to-number', ['get', 'area_km2']], 100], 10]],
                 120,
               ]
-            : [
+            : cfg.id === 'favelas'
+              ? [
+                  '*',
+                  ['sqrt', ['max', ['coalesce', ['to-number', ['get', 'total_domicilios']], 100], 10]],
+                  160,
+                ]
+              : cfg.id === 'quilombolas'
+                ? [
+                    '*',
+                    ['sqrt', ['max', ['coalesce', ['to-number', ['get', 'area_km2']], 50], 10]],
+                    140,
+                  ]
+              : [
                 '*',
                 ['sqrt', ['max', ['coalesce', ['to-number', ['get', 'pop_total']], 100], 10]],
                 45,
@@ -698,7 +722,11 @@ function addVectorLayer(cfg: LayerConfig) {
               ? '#ca8a04'
               : cfg.id === 'areas_uso_restrito'
                 ? '#15803d'
-                : '#475569',
+                : cfg.id === 'favelas'
+                  ? '#7e22ce'
+                  : cfg.id === 'quilombolas'
+                    ? '#9a3412'
+                    : '#475569',
         'line-width': cfg.id === 'municipios'
           ? ['interpolate', ['linear'], ['zoom'], 4, 1.5, 8, 2.2, 14, 3.0]
           : ['interpolate', ['linear'], ['zoom'], cfg.minZoom, 0.8, 14, 1.8],
@@ -1112,6 +1140,96 @@ function buildPopupHTML(layer: string, props: Record<string, unknown>): string {
           <div class="clean-popup__row">
             <span>Área Calculada</span>
             <strong>${areaHa} ha</strong>
+          </div>
+        </div>
+      </div>
+    `
+  }
+
+  if (layer === 'favelas') {
+    const dom = props['total_domicilios'] != null ? Number(props['total_domicilios']).toLocaleString('pt-BR') : '—'
+    const pess = props['total_pessoas'] != null ? Number(props['total_pessoas']).toLocaleString('pt-BR') : '—'
+    const ha = props['area_ha'] != null ? Number(props['area_ha']).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : '—'
+    return `
+      <div class="clean-popup">
+        <div class="clean-popup__badge" style="background: rgba(168, 85, 247, 0.14); color: #7e22ce;">Favela / Comunidade Urbana (Censo 2022)</div>
+        <h4 class="clean-popup__title">${props['nm_fcu'] ?? 'Comunidade Urbana'}</h4>
+        <div class="clean-popup__rows">
+          <div class="clean-popup__row">
+            <span>Código FCU</span>
+            <strong>${props['cd_fcu'] ?? '—'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Município</span>
+            <strong>${props['nm_municipio'] ?? '—'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Domicílios</span>
+            <strong>${dom}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Moradores</span>
+            <strong>${pess}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Área Oficial</span>
+            <strong>${ha} ha</strong>
+          </div>
+        </div>
+      </div>
+    `
+  }
+
+  if (layer === 'quilombolas') {
+    const ha = props['area_ha'] != null ? Number(props['area_ha']).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : '—'
+    return `
+      <div class="clean-popup">
+        <div class="clean-popup__badge" style="background: rgba(234, 88, 12, 0.14); color: #c2410c;">Território Quilombola (Censo 2022)</div>
+        <h4 class="clean-popup__title">${props['nm_comunidade'] ?? 'Território Quilombola'}</h4>
+        <div class="clean-popup__rows">
+          <div class="clean-popup__row">
+            <span>Código TQ</span>
+            <strong>${props['cd_tq'] ?? '—'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Delimitação</span>
+            <strong>${props['status_delimitacao'] ?? 'Delimitado'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Município</span>
+            <strong>${props['nm_municipio'] ?? 'Mato Grosso'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Área</span>
+            <strong>${ha} ha</strong>
+          </div>
+        </div>
+      </div>
+    `
+  }
+
+  if (layer === 'localidades') {
+    const alt = props['altitude_m'] != null ? `${Number(props['altitude_m']).toFixed(0)} m` : '—'
+    return `
+      <div class="clean-popup">
+        <div class="clean-popup__badge" style="background: rgba(6, 182, 212, 0.14); color: #0891b2;">Localidade Oficial (IBGE 2022)</div>
+        <h4 class="clean-popup__title">${props['nm_localidade'] ?? 'Localidade'}</h4>
+        <div class="clean-popup__rows">
+          <div class="clean-popup__row">
+            <span>Classificação</span>
+            <strong>${props['categoria'] ?? 'Povoado'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Tipo</span>
+            <strong>${props['subcategoria'] ?? 'Geral'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Município</span>
+            <strong>${props['nm_municipio'] ?? '—'}</strong>
+          </div>
+          <div class="clean-popup__row">
+            <span>Altitude</span>
+            <strong>${alt}</strong>
           </div>
         </div>
       </div>

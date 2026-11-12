@@ -91,6 +91,22 @@
               <span style="font-size: 0.72rem; color: #64748b;">Atividade Principal</span>
               <strong style="font-size: 0.74rem; text-align: right; max-width: 175px;">{{ feature.properties['atividade_principal'] }}</strong>
             </div>
+            <div v-if="feature.properties?.['rendimento_medio_responsavel'] != null" class="accessibility-card__row">
+              <span style="font-size: 0.72rem; color: #64748b;">Rendimento Médio Resp. (Censo 2022)</span>
+              <strong style="font-size: 0.78rem;">R$ {{ fmtNum(Number(feature.properties['rendimento_medio_responsavel']), 2) }}</strong>
+            </div>
+            <div v-if="feature.properties?.['producao_soja_ton'] != null && Number(feature.properties['producao_soja_ton']) > 0" class="accessibility-card__row">
+              <span style="font-size: 0.72rem; color: #64748b;">Produção de Soja (PAM)</span>
+              <strong style="font-size: 0.78rem;">{{ fmtNum(Number(feature.properties['producao_soja_ton']), 0) }} t</strong>
+            </div>
+            <div v-if="feature.properties?.['producao_milho_ton'] != null && Number(feature.properties['producao_milho_ton']) > 0" class="accessibility-card__row">
+              <span style="font-size: 0.72rem; color: #64748b;">Produção de Milho (PAM)</span>
+              <strong style="font-size: 0.78rem;">{{ fmtNum(Number(feature.properties['producao_milho_ton']), 0) }} t</strong>
+            </div>
+            <div v-if="feature.properties?.['efetivo_bovinos_cabecas'] != null && Number(feature.properties['efetivo_bovinos_cabecas']) > 0" class="accessibility-card__row">
+              <span style="font-size: 0.72rem; color: #64748b;">Rebanho Bovino (PPM)</span>
+              <strong style="font-size: 0.78rem;">{{ fmtNum(Number(feature.properties['efetivo_bovinos_cabecas']), 0) }} cab.</strong>
+            </div>
           </div>
         </div>
 
@@ -443,6 +459,45 @@ const FALLBACK_METAS: Record<string, LayerMetaInfo> = {
     licenca: 'Dados Abertos Governamentais — Estado de Mato Grosso',
     metodologia: 'Base geográfica oficial de referência da SEMA-MT contendo Unidades de Conservação e Terras Indígenas com ato legal, jurisdição e área calculada.',
   },
+  favelas: {
+    fonte_id: 'ibge_favelas_comunidades_urbanas',
+    nome: 'Favelas e Comunidades Urbanas — Censo 2022 (IBGE)',
+    orgao: 'IBGE — Instituto Brasileiro de Geografia e Estatística',
+    orgao_curto: 'IBGE',
+    dominio: 'Vulnerabilidade Urbana & Habitação',
+    resolucao_espacial: 'Polígono (FCU)',
+    frequencia_atualizacao: 'Decenal',
+    url_origem: 'https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Favelas_e_comunidades_urbanas_Resultados_do_universo/arquivos_vetoriais/poligonos_FCUs_shp.zip',
+    url_portal: 'https://www.ibge.gov.br/estatisticas/sociais/populacao/38167-censo-demografico-2022-favelas-e-comunidades-urbanas-resultados-do-universo.html',
+    licenca: 'Dados Abertos Governamentais (CC-BY 4.0 / Domínio Público)',
+    metodologia: 'Polígonos oficiais do Censo 2022 delimitando favelas e comunidades urbanas com precariedade habitacional e carência de serviços essenciais.',
+  },
+  quilombolas: {
+    fonte_id: 'ibge_territorios_quilombolas',
+    nome: 'Territórios Quilombolas Oficialmente Delimitados — Censo 2022 (IBGE)',
+    orgao: 'IBGE — Instituto Brasileiro de Geografia e Estatística',
+    orgao_curto: 'IBGE',
+    dominio: 'Território Tradicional & Direitos Humanos',
+    resolucao_espacial: 'Polígono (Território Quilombola)',
+    frequencia_atualizacao: 'Decenal / Anual',
+    url_origem: 'https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Quilombolas_Primeiros_resultados_do_universo/Arquivos_geoespaciais_vetoriais_2a_apuracao_20231222/BR_TQ_2a_apuracao_20231222.zip',
+    url_portal: 'https://www.ibge.gov.br/estatisticas/sociais/populacao/37494-censo-demografico-2022-quilombolas-primeiros-resultados-do-universo.html',
+    licenca: 'Dados Abertos Governamentais (CC-BY 4.0 / Domínio Público)',
+    metodologia: 'Polígonos delimitados de comunidades remanescentes de quilombos oficialmente mapeadas pelo Censo 2022 em Mato Grosso.',
+  },
+  localidades: {
+    fonte_id: 'ibge_localidades',
+    nome: 'Localidades do Brasil — Sedes, Distritos, Vilas e Aldeias (2022)',
+    orgao: 'IBGE — Instituto Brasileiro de Geografia e Estatística',
+    orgao_curto: 'IBGE',
+    dominio: 'Estrutura Territorial & Toponímia',
+    resolucao_espacial: 'Ponto (Coordenada Geográfica)',
+    frequencia_atualizacao: 'Anual',
+    url_origem: 'https://geoftp.ibge.gov.br/organizacao_do_territorio/estrutura_territorial/localidades/Localidades_do_Brasil/2022/Localidades_Brasil_shp.zip',
+    url_portal: 'https://www.ibge.gov.br/geociencias/organizacao-do-territorio/estrutura-territorial/27385-localidades.html',
+    licenca: 'Dados Abertos Governamentais (CC-BY 4.0 / Domínio Público)',
+    metodologia: 'Base cartográfica de pontos toponímicos oficiais do IBGE para sedes municipais, distritais, vilas e aldeias indígenas.',
+  },
 }
 
 const layerMetaRemote = ref<Record<string, any> | null>(null)
@@ -662,6 +717,29 @@ const quickMetrics = computed(() => {
       { label: 'Jurisdição', value: (p['jurisdicao'] as string) || '—' },
       { label: 'Área Calc.', value: p['area_calculada_ha'] != null ? `${fmtNum(Number(p['area_calculada_ha']), 0)} ha` : '—' },
       { label: 'Área (km²)', value: p['area_km2'] != null ? fmtNum(Number(p['area_km2']), 1) : '—' },
+    ]
+  }
+  if (props.feature?.layer === 'favelas') {
+    return [
+      { label: 'Domicílios', value: p['total_domicilios'] != null ? fmtNum(Number(p['total_domicilios'])) : '—' },
+      { label: 'Moradores', value: p['total_pessoas'] != null ? fmtNum(Number(p['total_pessoas'])) : '—' },
+      { label: 'Área Oficial', value: p['area_ha'] != null ? `${fmtNum(Number(p['area_ha']), 1)} ha` : '—' },
+      { label: 'Área (km²)', value: p['area_km2'] != null ? fmtNum(Number(p['area_km2']), 2) : '—' },
+    ]
+  }
+  if (props.feature?.layer === 'quilombolas') {
+    return [
+      { label: 'Status', value: (p['status_delimitacao'] as string) || 'Delimitado' },
+      { label: 'Moradores', value: p['total_moradores'] != null ? fmtNum(Number(p['total_moradores'])) : '—' },
+      { label: 'Área', value: p['area_ha'] != null ? `${fmtNum(Number(p['area_ha']), 1)} ha` : '—' },
+      { label: 'Área (km²)', value: p['area_km2'] != null ? fmtNum(Number(p['area_km2']), 1) : '—' },
+    ]
+  }
+  if (props.feature?.layer === 'localidades') {
+    return [
+      { label: 'Classificação', value: (p['categoria'] as string) || '—' },
+      { label: 'Tipo', value: (p['subcategoria'] as string) || '—' },
+      { label: 'Altitude', value: p['altitude_m'] != null ? `${fmtNum(Number(p['altitude_m']), 0)} m` : '—' },
     ]
   }
   return []

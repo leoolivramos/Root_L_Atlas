@@ -96,6 +96,36 @@ const DEFAULT_LAYERS: LayerConfig[] = [
     opacity: 0.55,
     color: '#16a34a',
   },
+  {
+    id: 'favelas',
+    label: 'Favelas e Comunidades (IBGE)',
+    tileUrl: `${API}/tiles/favelas/{z}/{x}/{y}`,
+    minZoom: 7,
+    maxZoom: 19,
+    visible: false,
+    opacity: 0.75,
+    color: '#a855f7',
+  },
+  {
+    id: 'quilombolas',
+    label: 'Territórios Quilombolas (IBGE)',
+    tileUrl: `${API}/tiles/quilombolas/{z}/{x}/{y}`,
+    minZoom: 5,
+    maxZoom: 18,
+    visible: false,
+    opacity: 0.70,
+    color: '#c2410c',
+  },
+  {
+    id: 'localidades',
+    label: 'Localidades e Sedes (IBGE)',
+    tileUrl: `${API}/tiles/localidades/{z}/{x}/{y}`,
+    minZoom: 6,
+    maxZoom: 18,
+    visible: false,
+    opacity: 0.90,
+    color: '#06b6d4',
+  },
 ]
 
 export const useLayersStore = defineStore('layers', () => {

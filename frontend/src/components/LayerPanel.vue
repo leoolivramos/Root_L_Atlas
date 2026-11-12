@@ -73,7 +73,7 @@
       </div>
 
       <footer class="layer-panel__footer">
-        <span class="layer-panel__meta">Mato Grosso · 10 Entidades Integradas</span>
+        <span class="layer-panel__meta">Mato Grosso · 13 Entidades Integradas</span>
       </footer>
     </template>
   </aside>
@@ -97,6 +97,9 @@ function getLayerIcon(layerId: LayerId): IconName {
   if (layerId === 'queimadas') return 'flame'
   if (layerId === 'assentamentos') return 'landmark'
   if (layerId === 'areas_uso_restrito') return 'map'
+  if (layerId === 'favelas') return 'home'
+  if (layerId === 'quilombolas') return 'shield'
+  if (layerId === 'localidades') return 'pin'
   if (layerId === 'malha_viaria' || layerId === 'viaria') return 'viaria'
   return 'layers'
 }
