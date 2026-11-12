@@ -353,6 +353,145 @@ sources:
       cron: "0 6 5 * *"   # Dia 5 de cada mês
       retry_count: 3
 
+  # ──────────────────────────────────────────────────────────
+  # Portal de Dados Abertos de Mato Grosso (dadosabertos.mt.gov.br)
+  # ──────────────────────────────────────────────────────────
+
+  - id: sesp_mt_violencia_mulher
+    name: "Ocorrências e Crimes contra a Mulher (Feminicídio, Homicídio e Violência Doméstica)"
+    agency: "SESP-MT — Secretaria de Estado de Segurança Pública de Mato Grosso"
+    domain: "seguranca_publica"
+    integration_mode: "cross_enrichment"   # Cruzado/integrado com a camada existente `seguranca`
+    format: "XLSX"
+    spatial_resolution: "municipio"
+    update_frequency: "mensal"
+    crs: "sem_geometria_propria"
+    target_crs: "EPSG:4326"
+    scope:
+      state: "MT"
+    urls:
+      portal: "https://dadosabertos.mt.gov.br/organization/secretaria-de-estado-de-seguranca-publica-sesp-mt"
+      feminicidios: "https://dadosabertos.mt.gov.br/dataset/feminicidios-mt"
+      homicidios: "https://dadosabertos.mt.gov.br/dataset/homicidios-mulheres-mt"
+      tentativas: "https://dadosabertos.mt.gov.br/dataset/tentativas-de-crimes-contra-a-mulher-mt"
+      ocorrencias: "https://dadosabertos.mt.gov.br/dataset/registros-de-ocorrencias-mulheres-mt"
+    bronze_path: "bronze/sesp_mt_violencia_mulher/"
+    silver_table: "sesp_violencia_mt"
+    gold_table: "ocorrencias_seguranca"
+    ethical_note: >
+      Resolução máxima honesta é MUNICIPAL. Bairros ou locais de fato presentes nas planilhas
+      não são geocodificados em pontos para preservar a privacidade das vítimas e evitar falsa precisão.
+    schedule:
+      cron: "0 7 10 * *"
+      retry_count: 3
+
+  - id: seplag_mt_pib_municipios
+    name: "Produto Interno Bruto (PIB) dos Municípios de Mato Grosso (2010–2021)"
+    agency: "SEPLAG-MT — Secretaria de Estado de Planejamento e Gestão / IBGE"
+    domain: "economia_territorial"
+    integration_mode: "cross_enrichment"   # Cruzado 1:1 por cd_municipio com `municipios_mt`
+    format: "XLSX"
+    spatial_resolution: "municipio"
+    update_frequency: "anual"
+    crs: "sem_geometria_propria"
+    target_crs: "EPSG:4326"
+    scope:
+      state: "MT"
+      filter_column: "cd_municipio"
+      filter_value: "51"
+    urls:
+      primary: "https://dadosabertos.mt.gov.br/dataset/f2a62c13-1bb4-483c-85a6-00455a5f9b47/resource/7a2f2842-05b7-4545-8757-477ca81fffde/download/pib_dos_municipios_-_base_de_dados_2010-2021.xlsx"
+      portal: "https://dadosabertos.mt.gov.br/dataset/produto-interno-bruto-pib-dos-municipios"
+    bronze_path: "bronze/seplag_mt_pib_municipios/"
+    silver_table: "pib_municipios_mt"
+    gold_table: "municipios_mt"
+    primary_key: "cd_municipio"
+    canonical_pk: "cd_municipio"
+    validations:
+      - "cd_municipio length == 7"
+      - "pib_total_mil_reais >= 0"
+      - "pib_per_capita >= 0"
+    schedule:
+      cron: "0 4 1 3 *"
+      retry_count: 3
+
+  - id: intermat_mt_assentamentos
+    name: "Assentamentos Rurais de Mato Grosso — INTERMAT/INCRA"
+    agency: "INTERMAT-MT — Instituto de Terras de Mato Grosso"
+    domain: "territorio_fundiario"
+    integration_mode: "new_entity"         # Nova camada geoespacial `assentamentos`
+    format: "Shapefile (ZIP)"
+    spatial_resolution: "poligono_assentamento"
+    update_frequency: "semestral"
+    crs: "EPSG:4674"
+    target_crs: "EPSG:4326"
+    scope:
+      state: "MT"
+      bbox: [-62.0, -20.0, -49.0, -7.0]
+    urls:
+      primary: "https://dadosabertos.mt.gov.br/dataset/a6a35c28-b9b6-4a3d-ae6f-8b9ab07934fd/resource/a1e38467-c99c-4fb0-890c-748f25d0ce80/download/assentamentos-julho-2024.zip"
+      portal: "https://dadosabertos.mt.gov.br/dataset/assentamentos-julho-2024"
+    bronze_path: "bronze/intermat_mt_assentamentos/"
+    silver_table: "assentamentos_mt"
+    gold_table: "assentamentos_rurais"
+    primary_key: "cd_sipra"
+    canonical_pk: "cd_sipra"
+    column_mapping:
+      s_sipra: cd_sipra
+      s_no: nm_assentamento
+      s_mn_uf: co_municipio
+      s_md: modalidade
+      s_cap: capacidade_familias
+      s_ato_h: area_oficial_ha
+      s_ato: ato_legal
+      s_dt_ato: data_ato
+      s_cred: linha_credito
+    validations:
+      - "cd_sipra is not null and unique"
+      - "geometry is valid and not empty"
+      - "area_km2 > 0"
+    schedule:
+      cron: "0 3 15 * *"
+      retry_count: 3
+
+  - id: sema_mt_areas_uso_restrito
+    name: "Áreas de Uso Restrito e Referência Ambiental — SEMA-MT"
+    agency: "SEMA-MT — Secretaria de Estado de Meio Ambiente de Mato Grosso"
+    domain: "meio_ambiente"
+    integration_mode: "new_entity"         # Nova camada geoespacial `areas_uso_restrito`
+    format: "Shapefile (ZIP)"
+    spatial_resolution: "poligono_ambiental"
+    update_frequency: "semestral"
+    crs: "SIRGAS_2000_Lambert_Conformal_Conic_MT"
+    target_crs: "EPSG:4326"
+    scope:
+      state: "MT"
+      bbox: [-62.0, -20.0, -49.0, -7.0]
+    urls:
+      primary: "https://dadosabertos.mt.gov.br/dataset/f7dc7044-dec1-4dd3-a830-debd53bee60d/resource/d3387b10-1f47-454e-b645-4360ae317010/download/areas-de-uso-restrito.zip"
+      portal: "https://dadosabertos.mt.gov.br/dataset/base-de-dados-geograficos-de-referencia-utilizados-na-sema-mt"
+    bronze_path: "bronze/sema_mt_areas_uso_restrito/"
+    silver_table: "areas_uso_restrito_mt"
+    gold_table: "areas_uso_restrito"
+    primary_key: "codigo_aru"
+    canonical_pk: "codigo_aru"
+    column_mapping:
+      codigo_aru: codigo_aru
+      nome: nm_area
+      categoria: categoria
+      jurisdicao: jurisdicao
+      origem: origem
+      ato_legal: ato_legal
+      area_ofici: area_oficial_ha
+      area_calcu: area_calculada_ha
+    validations:
+      - "codigo_aru is not null and unique"
+      - "geometry is valid and not empty"
+      - "area_km2 > 0"
+    schedule:
+      cron: "0 3 20 * *"
+      retry_count: 3
+
 # ============================================================
 # Configurações globais do catálogo
 # ============================================================

@@ -179,6 +179,62 @@ def task_ingest_mapbiomas(municipios_parquet: Path | None = None) -> Path:
     return local_path
 
 
+@task(name="ingest-sesp-violencia", retries=3, retry_delay_seconds=60)
+def task_ingest_sesp_violencia() -> Path:
+    """Ingestão de ocorrências de violência contra a mulher — SESP-MT (Dados Abertos MT)."""
+    from connectors.dadosabertos_mt_connector import SESPViolenciaMulherConnector
+
+    connector = SESPViolenciaMulherConnector(
+        bronze_base_path=str(BRONZE),
+        **_minio_kwargs(),
+    )
+    local_path, manifest = connector.ingest()
+    logger.info(f"SESP-MT Bronze: {local_path} | Registros: {manifest.record_count}")
+    return local_path
+
+
+@task(name="ingest-seplag-pib", retries=3, retry_delay_seconds=60)
+def task_ingest_seplag_pib() -> Path:
+    """Ingestão do PIB dos Municípios de Mato Grosso — SEPLAG-MT (Dados Abertos MT)."""
+    from connectors.dadosabertos_mt_connector import SEPLAGPibMunicipalConnector
+
+    connector = SEPLAGPibMunicipalConnector(
+        bronze_base_path=str(BRONZE),
+        **_minio_kwargs(),
+    )
+    local_path, manifest = connector.ingest()
+    logger.info(f"SEPLAG-MT PIB Bronze: {local_path} | SHA256: {manifest.file_hash[:12]}...")
+    return local_path
+
+
+@task(name="ingest-intermat-assentamentos", retries=3, retry_delay_seconds=60)
+def task_ingest_intermat_assentamentos() -> Path:
+    """Ingestão de Assentamentos Rurais — INTERMAT-MT (Dados Abertos MT)."""
+    from connectors.dadosabertos_mt_connector import INTERMATAssentamentosConnector
+
+    connector = INTERMATAssentamentosConnector(
+        bronze_base_path=str(BRONZE),
+        **_minio_kwargs(),
+    )
+    local_path, manifest = connector.ingest()
+    logger.info(f"INTERMAT-MT Assentamentos Bronze: {local_path} | SHA256: {manifest.file_hash[:12]}...")
+    return local_path
+
+
+@task(name="ingest-sema-areas-restritas", retries=3, retry_delay_seconds=60)
+def task_ingest_sema_areas_restritas() -> Path:
+    """Ingestão de Áreas de Uso Restrito — SEMA-MT (Dados Abertos MT)."""
+    from connectors.dadosabertos_mt_connector import SEMAAreasUsoRestritoConnector
+
+    connector = SEMAAreasUsoRestritoConnector(
+        bronze_base_path=str(BRONZE),
+        **_minio_kwargs(),
+    )
+    local_path, manifest = connector.ingest()
+    logger.info(f"SEMA-MT Áreas Restritas Bronze: {local_path} | SHA256: {manifest.file_hash[:12]}...")
+    return local_path
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Tasks de Transformação Silver
 # ─────────────────────────────────────────────────────────────────────────────
@@ -258,12 +314,68 @@ def task_osm_to_silver(pbf_path: Path) -> Path:
 
 
 @task(name="sinesp-bronze-to-silver")
-def task_sinesp_to_silver(csv_path: Path) -> Path:
-    """Transforma dados SINESP para Silver."""
+def task_sinesp_to_silver(csv_path: Path, sesp_silver_path: Path | None = None) -> Path:
+    """Transforma dados SINESP para Silver e integra série oficial SESP-MT."""
     from transforms.bronze_to_silver import sinesp_to_silver
     return sinesp_to_silver(
         csv_path=csv_path,
         silver_path=SILVER / "seguranca",
+        sesp_silver_path=sesp_silver_path,
+    )
+
+
+@task(name="sesp-violencia-bronze-to-silver")
+def task_sesp_violencia_to_silver(raw_path: Path, municipios_parquet: Path | None = None) -> Path:
+    """Transforma dados SESP-MT (Violência contra a Mulher) para Silver."""
+    from transforms.bronze_to_silver import sesp_violencia_to_silver
+    return sesp_violencia_to_silver(
+        raw_path=raw_path,
+        silver_path=SILVER / "seguranca",
+        municipios_parquet=municipios_parquet,
+    )
+
+
+@task(name="seplag-pib-bronze-to-silver")
+def task_seplag_pib_to_silver(xlsx_path: Path) -> Path:
+    """Transforma dados de PIB Municipal da SEPLAG-MT para Silver."""
+    from transforms.bronze_to_silver import seplag_pib_to_silver
+    return seplag_pib_to_silver(
+        xlsx_path=xlsx_path,
+        silver_path=SILVER / "economia",
+    )
+
+
+@task(name="intermat-assentamentos-bronze-to-silver")
+def task_intermat_assentamentos_to_silver(zip_path: Path) -> Path:
+    """Extrai e transforma Shapefile de Assentamentos Rurais do INTERMAT-MT para Silver."""
+    from connectors.dadosabertos_mt_connector import INTERMATAssentamentosConnector
+    from transforms.bronze_to_silver import intermat_assentamentos_to_silver
+
+    connector = INTERMATAssentamentosConnector(bronze_base_path=str(BRONZE))
+    shp_path = connector.extract_to_silver(
+        zip_path=zip_path,
+        silver_raw_path=SILVER / "intermat" / "raw",
+    )
+    return intermat_assentamentos_to_silver(
+        raw_path=shp_path,
+        silver_path=SILVER / "territorio",
+    )
+
+
+@task(name="sema-areas-restritas-bronze-to-silver")
+def task_sema_areas_restritas_to_silver(zip_path: Path) -> Path:
+    """Extrai e transforma Shapefile de Áreas de Uso Restrito da SEMA-MT para Silver."""
+    from connectors.dadosabertos_mt_connector import SEMAAreasUsoRestritoConnector
+    from transforms.bronze_to_silver import sema_areas_restritas_to_silver
+
+    connector = SEMAAreasUsoRestritoConnector(bronze_base_path=str(BRONZE))
+    shp_path = connector.extract_to_silver(
+        zip_path=zip_path,
+        silver_raw_path=SILVER / "sema" / "raw",
+    )
+    return sema_areas_restritas_to_silver(
+        raw_path=shp_path,
+        silver_path=SILVER / "meio_ambiente",
     )
 
 
@@ -288,6 +400,38 @@ def task_setores_to_gold(silver_parquet: Path) -> Path:
     return setores_to_gold(
         silver_path=silver_parquet,
         gold_path=GOLD / "territorio",
+    )
+
+
+@task(name="enrich-municipios-pib-gold")
+def task_enrich_municipios_pib(municipios_gold: Path, pib_silver: Path) -> Path:
+    """Enriquece municípios Gold com PIB e VAB setorial da SEPLAG-MT."""
+    from transforms.silver_to_gold import enrich_municipios_with_pib
+    return enrich_municipios_with_pib(
+        municipios_gold_path=municipios_gold,
+        pib_silver_path=pib_silver,
+    )
+
+
+@task(name="assentamentos-silver-to-gold")
+def task_assentamentos_to_gold(silver_parquet: Path, municipios_gold: Path) -> Path:
+    """Transforma Assentamentos Rurais Silver → Gold."""
+    from transforms.silver_to_gold import assentamentos_to_gold
+    return assentamentos_to_gold(
+        silver_path=silver_parquet,
+        gold_path=GOLD / "territorio",
+        municipios_gold_path=municipios_gold,
+    )
+
+
+@task(name="areas-restritas-silver-to-gold")
+def task_areas_restritas_to_gold(silver_parquet: Path, municipios_gold: Path) -> Path:
+    """Transforma Áreas de Uso Restrito Silver → Gold."""
+    from transforms.silver_to_gold import areas_restritas_to_gold
+    return areas_restritas_to_gold(
+        silver_path=silver_parquet,
+        gold_path=GOLD / "meio_ambiente",
+        municipios_gold_path=municipios_gold,
     )
 
 
@@ -500,13 +644,39 @@ def task_load_inpe_queimadas(focos_parquet: Path, resumo_parquet: Path) -> tuple
     return focos, resumo
 
 
+@task(name="load-assentamentos-postgis")
+def task_load_assentamentos(gold_parquet: Path) -> int:
+    """Carrega Assentamentos Rurais (INTERMAT-MT) no PostGIS."""
+    from loaders.postgis_loader import load_geoparquet_to_postgis
+    return load_geoparquet_to_postgis(
+        parquet_path=gold_parquet,
+        table_name="assentamentos_rurais",
+        pk_column="cd_sipra",
+        database_url=DATABASE_URL,
+        if_exists="upsert",
+    )
+
+
+@task(name="load-areas-restritas-postgis")
+def task_load_areas_restritas(gold_parquet: Path) -> int:
+    """Carrega Áreas de Uso Restrito (SEMA-MT) no PostGIS."""
+    from loaders.postgis_loader import load_geoparquet_to_postgis
+    return load_geoparquet_to_postgis(
+        parquet_path=gold_parquet,
+        table_name="areas_uso_restrito",
+        pk_column="codigo_aru",
+        database_url=DATABASE_URL,
+        if_exists="upsert",
+    )
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Fluxo Principal
 # ─────────────────────────────────────────────────────────────────────────────
 
 @flow(
     name="rootl-atlas-pipeline-mt",
-    description="Pipeline Completo RootL Atlas: Território, Educação, Saúde, Mobilidade, Segurança e Meio Ambiente",
+    description="Pipeline Completo RootL Atlas: Território, Educação, Saúde, Mobilidade, Segurança, Meio Ambiente e Dados Abertos MT",
     task_runner=ConcurrentTaskRunner() if PREFECT_AVAILABLE else None,
 )
 def main_pipeline(
@@ -514,7 +684,7 @@ def main_pipeline(
     skip_ingest: bool = False,
     dry_run: bool = False,
 ) -> dict:
-    """Fluxo unificado do RootL Atlas cobrindo todas as 8 entidades."""
+    """Fluxo unificado do RootL Atlas cobrindo todas as entidades e cruzamentos do Portal de Dados Abertos MT."""
     start = datetime.now(timezone.utc)
     logger.info(
         f"{'='*60}\n"
@@ -537,19 +707,43 @@ def main_pipeline(
         inpe_queimadas_csvs = task_ingest_inpe_queimadas(
             months=[m.strip() for m in os.getenv("INPE_QUEIMADAS_MESES", "202507,202508,202509").split(",") if m.strip()]
         )
+        # Portal de Dados Abertos MT (dadosabertos.mt.gov.br)
+        sesp_violencia_pq = task_ingest_sesp_violencia()
+        seplag_pib_xlsx = task_ingest_seplag_pib()
+        intermat_assent_zip = task_ingest_intermat_assentamentos()
+        sema_areas_zip = task_ingest_sema_areas_restritas()
     else:
         ibge_zip = next(BRONZE.glob("**/*setores*.*"), None)
         inep_zip = next(BRONZE.glob("**/microdados_*.zip"), None)
         cnes_parquet = next(BRONZE.glob("**/cnes_mt_*.parquet"), None)
         osm_pbf = next(BRONZE.glob("**/*.osm.pbf"), None)
         inpe_queimadas_csvs = sorted((BRONZE / "inpe_bdqueimadas_mensal").glob("focos_queimadas_mt_*.csv"))
+        sesp_violencia_pq = next(BRONZE.glob("**/sesp_violencia_mulher_mt.*"), None)
+        seplag_pib_xlsx = next(BRONZE.glob("**/pib_municipios_mt_*.xlsx"), None)
+        intermat_assent_zip = next(BRONZE.glob("**/assentamentos_*.zip"), None)
+        sema_areas_zip = next(BRONZE.glob("**/areas_de_uso_restrito_*.zip"), None)
         if not ibge_zip or not inep_zip or not inpe_queimadas_csvs:
             raise FileNotFoundError("skip_ingest=True mas arquivos Bronze essenciais não encontrados.")
 
-    # ── 2. Silver & Gold: Território (Setores & Municípios) ────
+    # ── 2. Silver & Gold: Território (Setores & Municípios + PIB SEPLAG-MT) ────
     setores_silver = task_ibge_to_silver(ibge_zip)
     setores_gold = task_setores_to_gold(setores_silver)
     municipios_gold = setores_gold.parent / "municipios_mt.parquet"
+
+    if seplag_pib_xlsx and seplag_pib_xlsx.exists():
+        pib_silver = task_seplag_pib_to_silver(seplag_pib_xlsx)
+        municipios_gold = task_enrich_municipios_pib(municipios_gold, pib_silver)
+
+    # Novas Camadas Territoriais & Ambientais (INTERMAT-MT & SEMA-MT)
+    assentamentos_gold = None
+    if intermat_assent_zip and intermat_assent_zip.exists():
+        assentamentos_silver = task_intermat_assentamentos_to_silver(intermat_assent_zip)
+        assentamentos_gold = task_assentamentos_to_gold(assentamentos_silver, municipios_gold)
+
+    areas_restritas_gold = None
+    if sema_areas_zip and sema_areas_zip.exists():
+        areas_restritas_silver = task_sema_areas_restritas_to_silver(sema_areas_zip)
+        areas_restritas_gold = task_areas_restritas_to_gold(areas_restritas_silver, municipios_gold)
 
     # Ingestão Bronze contextual (SINESP e MapBiomas usam municípios consolidados)
     sinesp_csv = task_ingest_sinesp(municipios_parquet=municipios_gold)
@@ -568,11 +762,14 @@ def main_pipeline(
     osm_silver = task_osm_to_silver(osm_pbf)
     osm_gold = task_osm_to_gold(osm_silver)
 
-    # ── 6. Silver & Gold: Segurança (SINESP) ───────────────────
-    sinesp_silver = task_sinesp_to_silver(sinesp_csv)
+    # ── 6. Silver & Gold: Segurança (SINESP + Cruzamento SESP-MT) ──
+    sesp_silver = None
+    if sesp_violencia_pq and sesp_violencia_pq.exists():
+        sesp_silver = task_sesp_violencia_to_silver(sesp_violencia_pq, municipios_parquet=municipios_gold)
+    sinesp_silver = task_sinesp_to_silver(sinesp_csv, sesp_silver_path=sesp_silver)
     sinesp_gold = task_sinesp_to_gold(sinesp_silver, municipios_gold=municipios_gold)
 
-    # ── 7. Silver & Gold: Meio Ambiente (MapBiomas) ────────────
+    # ── 7. Silver & Gold: Meio Ambiente (MapBiomas & INPE) ─────
     mapbiomas_silver = task_mapbiomas_to_silver(mapbiomas_pq)
     mapbiomas_gold = task_mapbiomas_to_gold(mapbiomas_silver)
     queimadas_silver = task_inpe_queimadas_to_silver(inpe_queimadas_csvs)
@@ -593,6 +790,8 @@ def main_pipeline(
         queimadas_gold,
         queimadas_resumo_gold,
     )
+    n_assentamentos = task_load_assentamentos(assentamentos_gold) if assentamentos_gold else 0
+    n_areas_restritas = task_load_areas_restritas(areas_restritas_gold) if areas_restritas_gold else 0
 
     end = datetime.now(timezone.utc)
     duration = (end - start).total_seconds()
@@ -609,6 +808,8 @@ def main_pipeline(
         "cobertura_solo_mapbiomas": n_mapbiomas,
         "focos_queimadas": n_queimadas,
         "queimadas_municipais_resumo": n_queimadas_resumo,
+        "assentamentos_rurais": n_assentamentos,
+        "areas_uso_restrito": n_areas_restritas,
     }
 
     logger.success(
@@ -621,6 +822,8 @@ def main_pipeline(
         f"  - Malha Viária (OSM):         {n_osm:,}\n"
         f"  - Ocorrências Segurança:      {n_sinesp:,}\n"
         f"  - Cobertura Solo (MapBiomas): {n_mapbiomas:,}\n"
+        f"  - Assentamentos Rurais:       {n_assentamentos:,}\n"
+        f"  - Áreas de Uso Restrito:      {n_areas_restritas:,}\n"
         f"{'='*60}"
     )
 
@@ -637,8 +840,10 @@ def main_pipeline(
 | Acessibilidade Educacional | {n_acessib:,} |
 | Estabelecimentos de Saúde (CNES) | {n_cnes:,} |
 | Malha Viária (OSM) | {n_osm:,} |
-| Ocorrências de Segurança (SINESP) | {n_sinesp:,} |
+| Ocorrências de Segurança (SINESP + SESP-MT) | {n_sinesp:,} |
 | Cobertura do Solo (MapBiomas) | {n_mapbiomas:,} |
+| Assentamentos Rurais (INTERMAT-MT) | {n_assentamentos:,} |
+| Áreas de Uso Restrito (SEMA-MT) | {n_areas_restritas:,} |
 
 **Duração total:** {duration:.1f}s | **Concluído em:** {end.isoformat()}
 """,
@@ -654,7 +859,7 @@ def _validate_catalog_and_schemas() -> None:
     catalog_path = Path(__file__).parent.parent / "catalog.yaml"
     if not catalog_path.exists():
         raise FileNotFoundError(f"catalog.yaml não encontrado: {catalog_path}")
-    with open(catalog_path) as f:
+    with open(catalog_path, encoding="utf-8") as f:
         catalog = yaml.safe_load(f)
     sources = catalog.get("sources", [])
     logger.info(f"  catalog.yaml: {len(sources)} fontes registradas ✓")
@@ -663,7 +868,12 @@ def _validate_catalog_and_schemas() -> None:
 
     from schemas.setores_schema import SETORES_SILVER_SCHEMA
     from schemas.escolas_schema import ESCOLAS_GOLD_SCHEMA
-    logger.info("  Schemas Pandera: importados com sucesso ✓")
+    from schemas.dadosabertos_mt_schema import (
+        ASSENTAMENTOS_GOLD_SCHEMA,
+        AREAS_USO_RESTRITO_GOLD_SCHEMA,
+        PIB_MUNICIPAL_SILVER_SCHEMA,
+    )
+    logger.info("  Schemas Pandera (incluindo Dados Abertos MT): importados com sucesso ✓")
     logger.success("dry_run OK — catálogo e schemas válidos")
 
 
