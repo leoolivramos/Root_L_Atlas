@@ -78,6 +78,16 @@ def load_geoparquet_to_postgis(
     elif "geometry" in gdf.columns:
         gdf = gdf.rename(columns={"geometry": "geom"})
 
+    # Garante que geometrias sejam 2D para compatibilidade com colunas 2D do PostGIS
+    try:
+        from shapely import force_2d
+        if "geom" in gdf.columns:
+            gdf["geom"] = force_2d(gdf["geom"].values)
+        if "centroide" in gdf.columns:
+            gdf["centroide"] = force_2d(gdf["centroide"].values)
+    except Exception as exc:
+        logger.debug(f"Aviso ao forçar 2D em geometrias: {exc}")
+
     engine = get_engine(database_url)
     total_loaded = 0
 
