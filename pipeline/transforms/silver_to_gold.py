@@ -963,11 +963,13 @@ def favelas_to_gold(
     Garante MultiPolygon, calcula bounding box e valida contrato Pandera.
     """
     from shapely.geometry import MultiPolygon, Polygon
+    from shapely import force_2d
     from schemas.ibge_downloads_schema import validate_favelas_gold
 
     logger.info("[Silver→Gold] Processando Favelas e Comunidades Urbanas...")
     gdf = gpd.read_parquet(silver_path)
 
+    gdf["geometry"] = force_2d(gdf["geometry"].values)
     gdf["geometry"] = gdf["geometry"].apply(
         lambda g: MultiPolygon([g]) if isinstance(g, Polygon) else g
     )
@@ -1045,6 +1047,8 @@ def quilombolas_to_gold(
         except Exception as exc:
             logger.warning(f"  Aviso ao associar municípios em quilombolas: {exc}")
 
+    from shapely import force_2d
+    gdf["geometry"] = force_2d(gdf["geometry"].values)
     gdf["geometry"] = gdf["geometry"].apply(
         lambda g: MultiPolygon([g]) if isinstance(g, Polygon) else g
     )
@@ -1092,15 +1096,19 @@ def localidades_to_gold(
     Transforma Localidades e Sedes Municipais Silver para o modelo canônico Gold.
     """
     from schemas.ibge_downloads_schema import validate_localidades_gold
+    from shapely import force_2d
 
     logger.info("[Silver→Gold] Processando Localidades e Sedes Municipais...")
     gdf = gpd.read_parquet(silver_path)
+
+    gdf["geometry"] = force_2d(gdf["geometry"].values)
 
     gdf["url_origem"] = (
         "https://geoftp.ibge.gov.br/organizacao_do_territorio/estrutura_territorial/localidades/Localidades_do_Brasil/2022/"
     )
     gdf["versao_processamento"] = "gold_v1"
 
+    gdf = gdf.drop_duplicates(subset=["cd_localidade"], keep="first")
     gdf = validate_localidades_gold(gdf)
 
     canonical_cols = [
