@@ -1213,7 +1213,7 @@ def ibge_favelas_to_silver(
 
     # Reprojeta para WGS 84 (EPSG:4326)
     gdf = reproject_to_wgs84(gdf)
-    gdf = validate_and_fix_geometries(gdf)
+    gdf, _ = validate_and_fix_geometries(gdf)
 
     # Normalização de atributos
     gdf["cd_fcu"] = gdf["cd_fcu"].astype(str).str.strip()
@@ -1268,8 +1268,8 @@ def ibge_quilombolas_to_silver(
         gdf = gpd.read_file(shp_files[0])
 
     logger.info(f"  Shapefile carregado: {len(gdf):,} feições no Brasil.")
-    # Padroniza nomes de colunas
-    col_map = {c: c.upper() for c in gdf.columns}
+    # Padroniza nomes de colunas mantendo a coluna de geometria ativa
+    col_map = {c: c.upper() for c in gdf.columns if c.lower() != "geometry"}
     gdf = gdf.rename(columns=col_map)
 
     # Filtra Mato Grosso
@@ -1281,7 +1281,7 @@ def ibge_quilombolas_to_silver(
     logger.info(f"  Filtrados {len(gdf):,} territórios quilombolas em MT.")
 
     gdf = reproject_to_wgs84(gdf)
-    gdf = validate_and_fix_geometries(gdf)
+    gdf, _ = validate_and_fix_geometries(gdf)
 
     gdf["cd_tq"] = gdf.get("COD_TQ", pd.Series(np.arange(1, len(gdf) + 1))).astype(str).str.strip()
     gdf["nm_comunidade"] = gdf.get("NOM_TQ", pd.Series(["Comunidade Quilombola"] * len(gdf))).astype(str).str.strip().str.title()
@@ -1336,7 +1336,7 @@ def ibge_localidades_to_silver(
         gdf = gpd.read_file(shp_files[0])
 
     logger.info(f"  Shapefile carregado: {len(gdf):,} localidades no Brasil.")
-    col_map = {c: c.upper() for c in gdf.columns}
+    col_map = {c: c.upper() for c in gdf.columns if c.lower() != "geometry"}
     gdf = gdf.rename(columns=col_map)
 
     if "SIGLA_UF" in gdf.columns:
@@ -1358,6 +1358,28 @@ def ibge_localidades_to_silver(
     gdf["lon"] = gdf.geometry.x.round(6)
     gdf["fonte_id"] = "ibge_localidades"
     gdf["versao_processamento"] = "silver_v1"
+
+    # Deduplicação inteligente de localidades com múltiplos papéis administrativos (ex: Capital + Sede Municipal)
+    def _combine_subcats(series: pd.Series) -> str | None:
+        vals = [str(x).strip() for x in series.dropna().unique() if str(x).strip() and str(x).strip() != "None"]
+        return " / ".join(vals) if vals else None
+
+    priority = {
+        "Capital Estadual": 1,
+        "Sede Municipal": 2,
+        "Sede Distrital": 3,
+        "Cidade": 4,
+        "Vila": 5,
+        "Agrovila do PA": 6,
+        "Aldeia Indígena": 7,
+        "Povoado": 8,
+    }
+    gdf["_prio"] = gdf["subcategoria"].map(priority).fillna(gdf["categoria"].map(priority)).fillna(99)
+    gdf = gdf.sort_values(by=["cd_localidade", "_prio"])
+    subcat_agg = gdf.groupby("cd_localidade")["subcategoria"].apply(_combine_subcats).to_dict()
+    gdf = gdf.drop_duplicates(subset=["cd_localidade"], keep="first").copy()
+    gdf["subcategoria"] = gdf["cd_localidade"].map(subcat_agg).fillna(gdf["subcategoria"])
+    gdf = gdf.drop(columns=["_prio"])
 
     silver_path.mkdir(parents=True, exist_ok=True)
     output = silver_path / "localidades_mt.parquet"
@@ -1434,6 +1456,8 @@ def ibge_agropecuaria_to_silver(
     import json
 
     logger.info("[IBGE-Agro→Silver] Processando estatísticas agropecuárias da PAM e PPM...")
+    if bronze_dir.is_file():
+        bronze_dir = bronze_dir.parent
     pam_file = bronze_dir / "pam_lavouras_mt.json"
     ppm_file = bronze_dir / "ppm_bovinos_mt.json"
 
