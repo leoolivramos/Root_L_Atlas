@@ -519,7 +519,7 @@ CREATE TABLE IF NOT EXISTS atlas.favelas_comunidades_urbanas (
     id                      SERIAL PRIMARY KEY,
     cd_fcu                  VARCHAR(20) NOT NULL UNIQUE,      -- Código oficial da FCU (IBGE)
     nm_fcu                  TEXT        NOT NULL,
-    co_municipio            VARCHAR(7)  NOT NULL REFERENCES atlas.municipios_mt(cd_municipio),
+    co_municipio            VARCHAR(7)  NOT NULL,
     nm_municipio            TEXT        NOT NULL,
     sigla_uf                VARCHAR(2)  DEFAULT 'MT',
     area_ha                 NUMERIC(14, 2),
@@ -590,7 +590,7 @@ CREATE TABLE IF NOT EXISTS atlas.localidades_ibge (
     nm_localidade           TEXT        NOT NULL,
     categoria               TEXT        NOT NULL,              -- Cidade, Vila, Povoado, Lugarejo, Aldeia
     subcategoria            TEXT,                              -- Sede Municipal, Sede Distrital, etc.
-    co_municipio            VARCHAR(7)  NOT NULL REFERENCES atlas.municipios_mt(cd_municipio),
+    co_municipio            VARCHAR(7)  NOT NULL,
     nm_municipio            TEXT        NOT NULL,
     lat                     NUMERIC(9, 6) NOT NULL,
     lon                     NUMERIC(9, 6) NOT NULL,
