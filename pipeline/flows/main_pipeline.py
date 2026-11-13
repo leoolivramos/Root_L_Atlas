@@ -902,6 +902,12 @@ def main_pipeline(
         seplag_pib_xlsx = task_ingest_seplag_pib()
         intermat_assent_zip = task_ingest_intermat_assentamentos()
         sema_areas_zip = task_ingest_sema_areas_restritas()
+        # Portal IBGE Downloads (ftp.ibge.gov.br & geoftp.ibge.gov.br)
+        ibge_favelas_zip = task_ingest_ibge_favelas()
+        ibge_quilombolas_zip = task_ingest_ibge_quilombolas()
+        ibge_localidades_zip = task_ingest_ibge_localidades()
+        ibge_rendimento_zip = task_ingest_ibge_rendimento()
+        ibge_agro_dir = task_ingest_ibge_agropecuaria()
     else:
         ibge_zip = next(BRONZE.glob("**/*setores*.*"), None)
         inep_zip = next(BRONZE.glob("**/microdados_*.zip"), None)
@@ -912,6 +918,39 @@ def main_pipeline(
         seplag_pib_xlsx = next(BRONZE.glob("**/pib_municipios_mt_*.xlsx"), None)
         intermat_assent_zip = next(BRONZE.glob("**/assentamentos_*.zip"), None)
         sema_areas_zip = next(BRONZE.glob("**/areas_de_uso_restrito_*.zip"), None)
+        # Portal IBGE Downloads
+        ibge_favelas_zip = next(BRONZE.glob("**/poligonos_FCUs_*.zip"), None)
+        ibge_quilombolas_zip = next(BRONZE.glob("**/BR_TQ_*.zip"), None)
+        ibge_localidades_zip = next(BRONZE.glob("**/Localidades_Brasil_*.zip"), None)
+        ibge_rendimento_zip = next(BRONZE.glob("**/Agregados_por_municipios_renda_*.zip"), None)
+        ibge_agro_dir = next(BRONZE.glob("**/ibge_agropecuaria"), None)
+
+        if not ibge_favelas_zip:
+            try:
+                ibge_favelas_zip = task_ingest_ibge_favelas()
+            except Exception as e:
+                logger.warning(f"Fallback download Favelas IBGE: {e}")
+        if not ibge_quilombolas_zip:
+            try:
+                ibge_quilombolas_zip = task_ingest_ibge_quilombolas()
+            except Exception as e:
+                logger.warning(f"Fallback download Quilombolas IBGE: {e}")
+        if not ibge_localidades_zip:
+            try:
+                ibge_localidades_zip = task_ingest_ibge_localidades()
+            except Exception as e:
+                logger.warning(f"Fallback download Localidades IBGE: {e}")
+        if not ibge_rendimento_zip:
+            try:
+                ibge_rendimento_zip = task_ingest_ibge_rendimento()
+            except Exception as e:
+                logger.warning(f"Fallback download Rendimento IBGE: {e}")
+        if not ibge_agro_dir:
+            try:
+                ibge_agro_dir = task_ingest_ibge_agropecuaria()
+            except Exception as e:
+                logger.warning(f"Fallback download Agropecuária IBGE: {e}")
+
         if not ibge_zip or not inep_zip or not inpe_queimadas_csvs:
             raise FileNotFoundError("skip_ingest=True mas arquivos Bronze essenciais não encontrados.")
 
@@ -934,6 +973,38 @@ def main_pipeline(
     if sema_areas_zip and sema_areas_zip.exists():
         areas_restritas_silver = task_sema_areas_restritas_to_silver(sema_areas_zip)
         areas_restritas_gold = task_areas_restritas_to_gold(areas_restritas_silver, municipios_gold)
+
+    # ── 2.1. Silver & Gold: Favelas, Quilombolas & Localidades (IBGE Downloads) ──
+    favelas_gold = None
+    if ibge_favelas_zip and ibge_favelas_zip.exists():
+        favelas_silver = task_ibge_favelas_to_silver(ibge_favelas_zip)
+        favelas_gold = task_favelas_to_gold(favelas_silver)
+
+    quilombolas_gold = None
+    if ibge_quilombolas_zip and ibge_quilombolas_zip.exists():
+        quilombolas_silver = task_ibge_quilombolas_to_silver(ibge_quilombolas_zip)
+        quilombolas_gold = task_quilombolas_to_gold(quilombolas_silver, municipios_gold=municipios_gold)
+
+    localidades_gold = None
+    if ibge_localidades_zip and ibge_localidades_zip.exists():
+        localidades_silver = task_ibge_localidades_to_silver(ibge_localidades_zip)
+        localidades_gold = task_localidades_to_gold(localidades_silver)
+
+    # Enriquecimento IBGE Rendimento e Agropecuária nos Municípios
+    rendimento_silver = None
+    if ibge_rendimento_zip and ibge_rendimento_zip.exists():
+        rendimento_silver = task_ibge_rendimento_to_silver(ibge_rendimento_zip)
+
+    agro_silver = None
+    if ibge_agro_dir and ibge_agro_dir.exists():
+        agro_silver = task_ibge_agropecuaria_to_silver(ibge_agro_dir)
+
+    if rendimento_silver or agro_silver:
+        municipios_gold = task_enrich_municipios_ibge(
+            municipios_gold=municipios_gold,
+            rendimento_silver=rendimento_silver,
+            agro_silver=agro_silver,
+        )
 
     # Ingestão Bronze contextual (SINESP e MapBiomas usam municípios consolidados)
     sinesp_csv = task_ingest_sinesp(municipios_parquet=municipios_gold)
@@ -982,6 +1053,9 @@ def main_pipeline(
     )
     n_assentamentos = task_load_assentamentos(assentamentos_gold) if assentamentos_gold else 0
     n_areas_restritas = task_load_areas_restritas(areas_restritas_gold) if areas_restritas_gold else 0
+    n_favelas = task_load_favelas(favelas_gold) if favelas_gold else 0
+    n_quilombolas = task_load_quilombolas(quilombolas_gold) if quilombolas_gold else 0
+    n_localidades = task_load_localidades(localidades_gold) if localidades_gold else 0
 
     end = datetime.now(timezone.utc)
     duration = (end - start).total_seconds()
@@ -1000,6 +1074,9 @@ def main_pipeline(
         "queimadas_municipais_resumo": n_queimadas_resumo,
         "assentamentos_rurais": n_assentamentos,
         "areas_uso_restrito": n_areas_restritas,
+        "favelas_comunidades": n_favelas,
+        "territorios_quilombolas": n_quilombolas,
+        "localidades_ibge": n_localidades,
     }
 
     logger.success(
@@ -1014,6 +1091,9 @@ def main_pipeline(
         f"  - Cobertura Solo (MapBiomas): {n_mapbiomas:,}\n"
         f"  - Assentamentos Rurais:       {n_assentamentos:,}\n"
         f"  - Áreas de Uso Restrito:      {n_areas_restritas:,}\n"
+        f"  - Favelas e Comunidades:      {n_favelas:,}\n"
+        f"  - Territórios Quilombolas:    {n_quilombolas:,}\n"
+        f"  - Localidades e Sedes (IBGE): {n_localidades:,}\n"
         f"{'='*60}"
     )
 
@@ -1034,6 +1114,9 @@ def main_pipeline(
 | Cobertura do Solo (MapBiomas) | {n_mapbiomas:,} |
 | Assentamentos Rurais (INTERMAT-MT) | {n_assentamentos:,} |
 | Áreas de Uso Restrito (SEMA-MT) | {n_areas_restritas:,} |
+| Favelas e Comunidades Urbanas (IBGE) | {n_favelas:,} |
+| Territórios Quilombolas (IBGE) | {n_quilombolas:,} |
+| Localidades e Sedes Municipais (IBGE) | {n_localidades:,} |
 
 **Duração total:** {duration:.1f}s | **Concluído em:** {end.isoformat()}
 """,
@@ -1104,7 +1187,94 @@ def run(
         logger.info(f"Pipeline finalizado: {result}")
 
 
+@flow(name="ibge-downloads-flow", log_prints=True)
+def ibge_downloads_flow(skip_ingest: bool = False, dry_run: bool = False) -> dict[str, Any]:
+    """
+    Subfluxo dedicado para ingestão, transformação e carga das bases do IBGE Downloads:
+      1. Favelas e Comunidades Urbanas (Censo 2022) → atlas.favelas_comunidades_urbanas
+      2. Territórios Quilombolas (Censo 2022) → atlas.territorios_quilombolas
+      3. Localidades e Sedes Municipais (2022) → atlas.localidades_ibge
+      4. Rendimento Domiciliar e PAM/PPM → Enriquecimento de municípios_mt
+    """
+    start = datetime.now(timezone.utc)
+    logger.info("Iniciando Subfluxo IBGE Downloads (Favelas, Quilombolas, Localidades, Rendimento, Agro)...")
+
+    if dry_run:
+        _validate_catalog_and_schemas()
+        return {"status": "dry_run_ok"}
+
+    # Ingestão
+    if not skip_ingest:
+        favelas_zip = task_ingest_ibge_favelas()
+        quilombolas_zip = task_ingest_ibge_quilombolas()
+        localidades_zip = task_ingest_ibge_localidades()
+        rendimento_zip = task_ingest_ibge_rendimento()
+        agro_dir = task_ingest_ibge_agropecuaria()
+    else:
+        favelas_zip = next(BRONZE.glob("**/poligonos_FCUs_*.zip"), None) or task_ingest_ibge_favelas()
+        quilombolas_zip = next(BRONZE.glob("**/BR_TQ_*.zip"), None) or task_ingest_ibge_quilombolas()
+        localidades_zip = next(BRONZE.glob("**/Localidades_Brasil_*.zip"), None) or task_ingest_ibge_localidades()
+        rendimento_zip = next(BRONZE.glob("**/Agregados_por_municipios_renda_*.zip"), None) or task_ingest_ibge_rendimento()
+        agro_dir = next(BRONZE.glob("**/ibge_agropecuaria"), None) or task_ingest_ibge_agropecuaria()
+
+    # Silver
+    favelas_silver = task_ibge_favelas_to_silver(favelas_zip)
+    quilombolas_silver = task_ibge_quilombolas_to_silver(quilombolas_zip)
+    localidades_silver = task_ibge_localidades_to_silver(localidades_zip)
+    rendimento_silver = task_ibge_rendimento_to_silver(rendimento_zip)
+    agro_silver = task_ibge_agropecuaria_to_silver(agro_dir)
+
+    # Gold
+    municipios_gold = GOLD / "territorio" / "municipios_mt.parquet"
+    favelas_gold = task_favelas_to_gold(favelas_silver)
+    quilombolas_gold = task_quilombolas_to_gold(
+        quilombolas_silver,
+        municipios_gold=municipios_gold if municipios_gold.exists() else None,
+    )
+    localidades_gold = task_localidades_to_gold(localidades_silver)
+
+    if municipios_gold.exists():
+        task_enrich_municipios_ibge(
+            municipios_gold=municipios_gold,
+            rendimento_silver=rendimento_silver,
+            agro_silver=agro_silver,
+        )
+
+    # Load PostGIS
+    n_favelas = task_load_favelas(favelas_gold)
+    n_quilombolas = task_load_quilombolas(quilombolas_gold)
+    n_localidades = task_load_localidades(localidades_gold)
+
+    duration = (datetime.now(timezone.utc) - start).total_seconds()
+    logger.success(
+        f"Subfluxo IBGE Downloads Concluído em {duration:.1f}s!\n"
+        f"  - Favelas e Comunidades:   {n_favelas:,}\n"
+        f"  - Territórios Quilombolas: {n_quilombolas:,}\n"
+        f"  - Localidades e Sedes:     {n_localidades:,}"
+    )
+
+    return {
+        "status": "success",
+        "duration_s": round(duration, 1),
+        "favelas_comunidades": n_favelas,
+        "territorios_quilombolas": n_quilombolas,
+        "localidades_ibge": n_localidades,
+    }
+
+
+@app.command(name="ibge-downloads")
+def run_ibge_downloads(
+    skip_ingest: bool = typer.Option(False, help="Pular download Bronze"),
+    dry_run: bool = typer.Option(False, help="Apenas validar sem executar"),
+) -> None:
+    """Executa o subfluxo de Favelas, Quilombolas e Localidades do IBGE."""
+    result = ibge_downloads_flow(skip_ingest=skip_ingest, dry_run=dry_run)
+    logger.info(f"Subfluxo IBGE finalizado: {result}")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "run":
-        sys.argv.pop(1)
+    if len(sys.argv) > 1 and sys.argv[1] not in ["run", "ibge-downloads", "--help", "-h"]:
+        sys.argv.insert(1, "run")
+    elif len(sys.argv) == 1:
+        sys.argv.append("run")
     app()
