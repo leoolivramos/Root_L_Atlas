@@ -27,20 +27,19 @@ import io
 import json
 import os
 import ssl
+import urllib.parse
 import urllib.request
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-import pandas as pd
 from loguru import logger
 
 import config as pipeline_config
 from connectors.base_connector import BaseConnector, IngestionManifest
 
-_DEFAULT_TIMEOUT = 90
+_DEFAULT_TIMEOUT = 120
 _MT_UF_CODE = pipeline_config.TERRITORY_STATE_IBGE_CODE  # "51"
 
 
@@ -48,7 +47,34 @@ def _make_ssl_context() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
+    try:
+        ctx.set_ciphers("DEFAULT@SECLEVEL=1")
+    except Exception:
+        pass
     return ctx
+
+
+def _download_stream_resilient(url: str, dest_path: Path, timeout: int = _DEFAULT_TIMEOUT) -> int:
+    """Download de arquivo via urllib com stream de chunks para poupar memória."""
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/124.0.0.0 Safari/537.36 RootLAtlas/1.0"
+            )
+        },
+    )
+    ctx = _make_ssl_context()
+    total_bytes = 0
+    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+        with open(dest_path, "wb") as f:
+            while chunk := resp.read(1024 * 1024):  # 1MB chunks
+                f.write(chunk)
+                total_bytes += len(chunk)
+    return total_bytes
 
 
 class IBGEFavelasConnector(BaseConnector):
@@ -57,29 +83,36 @@ class IBGEFavelasConnector(BaseConnector):
     Origem: ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Favelas_e_comunidades_urbanas_Resultados_do_universo/arquivos_vetoriais/
     """
 
-    def __init__(self) -> None:
-        super().__init__(source_id="ibge_favelas_comunidades_urbanas")
+    SOURCE_ID = "ibge_favelas_comunidades_urbanas"
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(source_id=self.SOURCE_ID, **kwargs)
         self.primary_url = (
             "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Favelas_e_comunidades_urbanas_Resultados_do_universo/arquivos_vetoriais/poligonos_FCUs_shp.zip"
         )
 
-    def extract_sync(self) -> IngestionManifest:
+    def get_download_url(self, **kwargs: Any) -> str:
+        return self.primary_url
+
+    def get_local_filename(self, url: str, **kwargs: Any) -> str:
+        return "poligonos_FCUs_shp.zip"
+
+    def validate_raw_file(self, local_path: Path) -> bool:
+        return local_path.exists() and local_path.stat().st_size > 1024
+
+    def extract_sync(self, force: bool = False) -> IngestionManifest:
         logger.info(f"[{self.source_id}] Baixando polígonos de Favelas e Comunidades Urbanas do Censo 2022...")
-        dest_dir = self.bronze_dir / "ibge" / "favelas_comunidades_urbanas"
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        dest_zip = dest_dir / "poligonos_FCUs_shp.zip"
+        self.bronze_path.mkdir(parents=True, exist_ok=True)
+        dest_zip = self.bronze_path / self.get_local_filename("")
 
-        req = urllib.request.Request(self.primary_url, headers={"User-Agent": "RootLAtlas/1.0"})
-        ctx = _make_ssl_context()
-        with urllib.request.urlopen(req, timeout=_DEFAULT_TIMEOUT, context=ctx) as resp:
-            data = resp.read()
-
-        dest_zip.write_bytes(data)
-        file_hash = self.compute_sha256(dest_zip)
-        file_size = len(data)
-
-        # Upload Bronze
-        self.upload_to_bronze(dest_zip, f"bronze/ibge/favelas_comunidades_urbanas/{dest_zip.name}")
+        if dest_zip.exists() and not force and self.validate_raw_file(dest_zip):
+            logger.info(f"[{self.source_id}] Arquivo já existe em Bronze: {dest_zip}")
+            file_hash = self.compute_sha256(dest_zip)
+            file_size = dest_zip.stat().st_size
+        else:
+            file_size = _download_stream_resilient(self.primary_url, dest_zip)
+            file_hash = self.compute_sha256(dest_zip)
+            self._upload_to_minio(dest_zip, f"{self.source_id}/{dest_zip.name}")
 
         manifest = IngestionManifest(
             source_id=self.source_id,
@@ -89,9 +122,13 @@ class IBGEFavelasConnector(BaseConnector):
             extracted_at=datetime.now(timezone.utc),
             file_size_bytes=file_size,
         )
-        self.save_manifest(manifest)
+        manifest.save(self.manifest_dir)
         logger.success(f"[{self.source_id}] Download concluído ({file_size / (1024*1024):.2f} MB, SHA-256: {file_hash[:12]})")
         return manifest
+
+    def ingest(self, force: bool = False, **kwargs: Any) -> tuple[Path, IngestionManifest]:
+        manifest = self.extract_sync(force=force)
+        return Path(manifest.local_path), manifest
 
 
 class IBGEQuilombolasConnector(BaseConnector):
@@ -100,28 +137,36 @@ class IBGEQuilombolasConnector(BaseConnector):
     Origem: ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Quilombolas_Primeiros_resultados_do_universo/Arquivos_geoespaciais_vetoriais_2a_apuracao_20231222/
     """
 
-    def __init__(self) -> None:
-        super().__init__(source_id="ibge_territorios_quilombolas")
+    SOURCE_ID = "ibge_territorios_quilombolas"
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(source_id=self.SOURCE_ID, **kwargs)
         self.primary_url = (
             "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Quilombolas_Primeiros_resultados_do_universo/Arquivos_geoespaciais_vetoriais_2a_apuracao_20231222/BR_TQ_2a_apuracao_20231222.zip"
         )
 
-    def extract_sync(self) -> IngestionManifest:
+    def get_download_url(self, **kwargs: Any) -> str:
+        return self.primary_url
+
+    def get_local_filename(self, url: str, **kwargs: Any) -> str:
+        return "BR_TQ_2a_apuracao_20231222.zip"
+
+    def validate_raw_file(self, local_path: Path) -> bool:
+        return local_path.exists() and local_path.stat().st_size > 1024
+
+    def extract_sync(self, force: bool = False) -> IngestionManifest:
         logger.info(f"[{self.source_id}] Baixando Territórios Quilombolas Delimitados do Censo 2022...")
-        dest_dir = self.bronze_dir / "ibge" / "territorios_quilombolas"
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        dest_zip = dest_dir / "BR_TQ_2a_apuracao_20231222.zip"
+        self.bronze_path.mkdir(parents=True, exist_ok=True)
+        dest_zip = self.bronze_path / self.get_local_filename("")
 
-        req = urllib.request.Request(self.primary_url, headers={"User-Agent": "RootLAtlas/1.0"})
-        ctx = _make_ssl_context()
-        with urllib.request.urlopen(req, timeout=_DEFAULT_TIMEOUT, context=ctx) as resp:
-            data = resp.read()
-
-        dest_zip.write_bytes(data)
-        file_hash = self.compute_sha256(dest_zip)
-        file_size = len(data)
-
-        self.upload_to_bronze(dest_zip, f"bronze/ibge/territorios_quilombolas/{dest_zip.name}")
+        if dest_zip.exists() and not force and self.validate_raw_file(dest_zip):
+            logger.info(f"[{self.source_id}] Arquivo já existe em Bronze: {dest_zip}")
+            file_hash = self.compute_sha256(dest_zip)
+            file_size = dest_zip.stat().st_size
+        else:
+            file_size = _download_stream_resilient(self.primary_url, dest_zip)
+            file_hash = self.compute_sha256(dest_zip)
+            self._upload_to_minio(dest_zip, f"{self.source_id}/{dest_zip.name}")
 
         manifest = IngestionManifest(
             source_id=self.source_id,
@@ -131,9 +176,13 @@ class IBGEQuilombolasConnector(BaseConnector):
             extracted_at=datetime.now(timezone.utc),
             file_size_bytes=file_size,
         )
-        self.save_manifest(manifest)
+        manifest.save(self.manifest_dir)
         logger.success(f"[{self.source_id}] Download concluído ({file_size / (1024*1024):.2f} MB, SHA-256: {file_hash[:12]})")
         return manifest
+
+    def ingest(self, force: bool = False, **kwargs: Any) -> tuple[Path, IngestionManifest]:
+        manifest = self.extract_sync(force=force)
+        return Path(manifest.local_path), manifest
 
 
 class IBGELocalidadesConnector(BaseConnector):
@@ -142,28 +191,36 @@ class IBGELocalidadesConnector(BaseConnector):
     Origem: geoftp.ibge.gov.br/organizacao_do_territorio/estrutura_territorial/localidades/Localidades_do_Brasil/2022/
     """
 
-    def __init__(self) -> None:
-        super().__init__(source_id="ibge_localidades")
+    SOURCE_ID = "ibge_localidades"
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(source_id=self.SOURCE_ID, **kwargs)
         self.primary_url = (
             "https://geoftp.ibge.gov.br/organizacao_do_territorio/estrutura_territorial/localidades/Localidades_do_Brasil/2022/Localidades_Brasil_shp.zip"
         )
 
-    def extract_sync(self) -> IngestionManifest:
+    def get_download_url(self, **kwargs: Any) -> str:
+        return self.primary_url
+
+    def get_local_filename(self, url: str, **kwargs: Any) -> str:
+        return "Localidades_Brasil_shp.zip"
+
+    def validate_raw_file(self, local_path: Path) -> bool:
+        return local_path.exists() and local_path.stat().st_size > 1024
+
+    def extract_sync(self, force: bool = False) -> IngestionManifest:
         logger.info(f"[{self.source_id}] Baixando Localidades e Sedes Municipais do IBGE...")
-        dest_dir = self.bronze_dir / "ibge" / "localidades"
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        dest_zip = dest_dir / "Localidades_Brasil_shp.zip"
+        self.bronze_path.mkdir(parents=True, exist_ok=True)
+        dest_zip = self.bronze_path / self.get_local_filename("")
 
-        req = urllib.request.Request(self.primary_url, headers={"User-Agent": "RootLAtlas/1.0"})
-        ctx = _make_ssl_context()
-        with urllib.request.urlopen(req, timeout=_DEFAULT_TIMEOUT, context=ctx) as resp:
-            data = resp.read()
-
-        dest_zip.write_bytes(data)
-        file_hash = self.compute_sha256(dest_zip)
-        file_size = len(data)
-
-        self.upload_to_bronze(dest_zip, f"bronze/ibge/localidades/{dest_zip.name}")
+        if dest_zip.exists() and not force and self.validate_raw_file(dest_zip):
+            logger.info(f"[{self.source_id}] Arquivo já existe em Bronze: {dest_zip}")
+            file_hash = self.compute_sha256(dest_zip)
+            file_size = dest_zip.stat().st_size
+        else:
+            file_size = _download_stream_resilient(self.primary_url, dest_zip)
+            file_hash = self.compute_sha256(dest_zip)
+            self._upload_to_minio(dest_zip, f"{self.source_id}/{dest_zip.name}")
 
         manifest = IngestionManifest(
             source_id=self.source_id,
@@ -173,9 +230,13 @@ class IBGELocalidadesConnector(BaseConnector):
             extracted_at=datetime.now(timezone.utc),
             file_size_bytes=file_size,
         )
-        self.save_manifest(manifest)
+        manifest.save(self.manifest_dir)
         logger.success(f"[{self.source_id}] Download concluído ({file_size / (1024*1024):.2f} MB, SHA-256: {file_hash[:12]})")
         return manifest
+
+    def ingest(self, force: bool = False, **kwargs: Any) -> tuple[Path, IngestionManifest]:
+        manifest = self.extract_sync(force=force)
+        return Path(manifest.local_path), manifest
 
 
 class IBGERendimentoConnector(BaseConnector):
@@ -184,28 +245,36 @@ class IBGERendimentoConnector(BaseConnector):
     Origem: ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios_Rendimento_do_Responsavel/
     """
 
-    def __init__(self) -> None:
-        super().__init__(source_id="ibge_censo_2022_rendimento")
+    SOURCE_ID = "ibge_censo_2022_rendimento"
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(source_id=self.SOURCE_ID, **kwargs)
         self.url_mun = (
             "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios_Rendimento_do_Responsavel/Agregados_por_municipios_renda_responsavel_BR_20260508_csv.zip"
         )
 
-    def extract_sync(self) -> IngestionManifest:
+    def get_download_url(self, **kwargs: Any) -> str:
+        return self.url_mun
+
+    def get_local_filename(self, url: str, **kwargs: Any) -> str:
+        return "Agregados_por_municipios_renda_responsavel_BR_csv.zip"
+
+    def validate_raw_file(self, local_path: Path) -> bool:
+        return local_path.exists() and local_path.stat().st_size > 500
+
+    def extract_sync(self, force: bool = False) -> IngestionManifest:
         logger.info(f"[{self.source_id}] Baixando Agregados de Rendimento Domiciliar do Censo 2022...")
-        dest_dir = self.bronze_dir / "ibge" / "rendimento_responsavel"
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        dest_zip = dest_dir / "Agregados_por_municipios_renda_responsavel_BR_csv.zip"
+        self.bronze_path.mkdir(parents=True, exist_ok=True)
+        dest_zip = self.bronze_path / self.get_local_filename("")
 
-        req = urllib.request.Request(self.url_mun, headers={"User-Agent": "RootLAtlas/1.0"})
-        ctx = _make_ssl_context()
-        with urllib.request.urlopen(req, timeout=_DEFAULT_TIMEOUT, context=ctx) as resp:
-            data = resp.read()
-
-        dest_zip.write_bytes(data)
-        file_hash = self.compute_sha256(dest_zip)
-        file_size = len(data)
-
-        self.upload_to_bronze(dest_zip, f"bronze/ibge/rendimento_responsavel/{dest_zip.name}")
+        if dest_zip.exists() and not force and self.validate_raw_file(dest_zip):
+            logger.info(f"[{self.source_id}] Arquivo já existe em Bronze: {dest_zip}")
+            file_hash = self.compute_sha256(dest_zip)
+            file_size = dest_zip.stat().st_size
+        else:
+            file_size = _download_stream_resilient(self.url_mun, dest_zip)
+            file_hash = self.compute_sha256(dest_zip)
+            self._upload_to_minio(dest_zip, f"{self.source_id}/{dest_zip.name}")
 
         manifest = IngestionManifest(
             source_id=self.source_id,
@@ -215,9 +284,13 @@ class IBGERendimentoConnector(BaseConnector):
             extracted_at=datetime.now(timezone.utc),
             file_size_bytes=file_size,
         )
-        self.save_manifest(manifest)
+        manifest.save(self.manifest_dir)
         logger.success(f"[{self.source_id}] Download concluído ({file_size / 1024:.1f} KB, SHA-256: {file_hash[:12]})")
         return manifest
+
+    def ingest(self, force: bool = False, **kwargs: Any) -> tuple[Path, IngestionManifest]:
+        manifest = self.extract_sync(force=force)
+        return Path(manifest.local_path), manifest
 
 
 class IBGEAgropecuariaConnector(BaseConnector):
@@ -228,40 +301,42 @@ class IBGEAgropecuariaConnector(BaseConnector):
     - Tabela 3939: PPM Rebanho Bovino
     """
 
-    def __init__(self) -> None:
-        super().__init__(source_id="ibge_agropecuaria_mt")
+    SOURCE_ID = "ibge_agropecuaria_mt"
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(source_id=self.SOURCE_ID, **kwargs)
         # SIDRA Tabela 5457: variável 214 (quantidade produzida em toneladas) e 215 (valor da produção em mil reais)
         # Produtos em MT: 40095 (soja), 40096 (milho), 40097 (algodão herbáceo em caroço)
-        self.url_pam = f"https://apisidra.ibge.gov.br/values/t/5457/n6/in%20n3%{_MT_UF_CODE}/v/214,215/p/last%201/c782/40095,40096,40097"
+        self.url_pam = f"https://apisidra.ibge.gov.br/values/t/5457/n6/in%20n3%20{_MT_UF_CODE}/v/214,215/p/last%201/c782/40095,40096,40097"
         # SIDRA Tabela 3939: variável 105 (efetivo do rebanho bovino)
-        self.url_ppm = f"https://apisidra.ibge.gov.br/values/t/3939/n6/in%20n3%{_MT_UF_CODE}/v/105/p/last%201/c79/2670"
+        self.url_ppm = f"https://apisidra.ibge.gov.br/values/t/3939/n6/in%20n3%20{_MT_UF_CODE}/v/105/p/last%201/c79/2670"
 
-    def extract_sync(self) -> IngestionManifest:
+    def get_download_url(self, **kwargs: Any) -> str:
+        return self.url_pam
+
+    def get_local_filename(self, url: str, **kwargs: Any) -> str:
+        return "pam_lavouras_mt.json"
+
+    def validate_raw_file(self, local_path: Path) -> bool:
+        return local_path.exists() and local_path.stat().st_size > 100
+
+    def extract_sync(self, force: bool = False) -> IngestionManifest:
         logger.info(f"[{self.source_id}] Baixando indicadores da PAM e PPM (Agropecuária IBGE) via SIDRA...")
-        dest_dir = self.bronze_dir / "ibge" / "agropecuaria"
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        pam_json_path = dest_dir / "pam_lavouras_mt.json"
-        ppm_json_path = dest_dir / "ppm_bovinos_mt.json"
+        self.bronze_path.mkdir(parents=True, exist_ok=True)
+        pam_json_path = self.bronze_path / "pam_lavouras_mt.json"
+        ppm_json_path = self.bronze_path / "ppm_bovinos_mt.json"
 
-        ctx = _make_ssl_context()
-
-        # Baixa PAM
-        req_pam = urllib.request.Request(self.url_pam, headers={"User-Agent": "RootLAtlas/1.0"})
-        with urllib.request.urlopen(req_pam, timeout=_DEFAULT_TIMEOUT, context=ctx) as resp:
-            data_pam = resp.read()
-        pam_json_path.write_bytes(data_pam)
-
-        # Baixa PPM
-        req_ppm = urllib.request.Request(self.url_ppm, headers={"User-Agent": "RootLAtlas/1.0"})
-        with urllib.request.urlopen(req_ppm, timeout=_DEFAULT_TIMEOUT, context=ctx) as resp:
-            data_ppm = resp.read()
-        ppm_json_path.write_bytes(data_ppm)
-
-        file_hash = self.compute_sha256(pam_json_path)
-        file_size = len(data_pam) + len(data_ppm)
-
-        self.upload_to_bronze(pam_json_path, f"bronze/ibge/agropecuaria/{pam_json_path.name}")
-        self.upload_to_bronze(ppm_json_path, f"bronze/ibge/agropecuaria/{ppm_json_path.name}")
+        if pam_json_path.exists() and ppm_json_path.exists() and not force and self.validate_raw_file(pam_json_path):
+            logger.info(f"[{self.source_id}] Arquivos PAM e PPM já existem em Bronze")
+            file_hash = self.compute_sha256(pam_json_path)
+            file_size = pam_json_path.stat().st_size + ppm_json_path.stat().st_size
+        else:
+            size_pam = _download_stream_resilient(self.url_pam, pam_json_path)
+            size_ppm = _download_stream_resilient(self.url_ppm, ppm_json_path)
+            file_hash = self.compute_sha256(pam_json_path)
+            file_size = size_pam + size_ppm
+            self._upload_to_minio(pam_json_path, f"{self.source_id}/{pam_json_path.name}")
+            self._upload_to_minio(ppm_json_path, f"{self.source_id}/{ppm_json_path.name}")
 
         manifest = IngestionManifest(
             source_id=self.source_id,
@@ -271,6 +346,10 @@ class IBGEAgropecuariaConnector(BaseConnector):
             extracted_at=datetime.now(timezone.utc),
             file_size_bytes=file_size,
         )
-        self.save_manifest(manifest)
+        manifest.save(self.manifest_dir)
         logger.success(f"[{self.source_id}] Indicadores agropecuários baixados com sucesso ({file_size / 1024:.1f} KB)")
         return manifest
+
+    def ingest(self, force: bool = False, **kwargs: Any) -> tuple[Path, IngestionManifest]:
+        manifest = self.extract_sync(force=force)
+        return Path(manifest.local_path).parent, manifest
