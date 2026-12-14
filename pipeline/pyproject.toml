@@ -6,7 +6,6 @@ build-backend = "hatchling.build"
 name = "rootl-atlas-pipeline"
 version = "0.1.0"
 description = "RootL Atlas — Pipeline de Engenharia de Dados Geoespaciais"
-readme = "README.md"
 requires-python = ">=3.11"
 
 dependencies = [
@@ -53,7 +52,6 @@ dependencies = [
     "tenacity>=9.0.0",          # Retry com backoff
     "rich>=13.9.0",             # Saída formatada no terminal
     "typer>=0.12.5",            # CLI
-    "hashlib-compat>=1.0.0",
 ]
 
 [project.optional-dependencies]

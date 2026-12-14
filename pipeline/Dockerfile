@@ -14,13 +14,12 @@ WORKDIR /app
 
 # Instala dependências Python
 COPY pyproject.toml ./
-RUN pip install --no-cache-dir hatchling && \
-    pip install --no-cache-dir -e ".[dev]" || \
-    pip install --no-cache-dir \
+RUN pip install --no-cache-dir \
         geopandas pyogrio pyarrow shapely fiona rasterio pyproj \
         duckdb duckdb-engine httpx aiohttp boto3 tqdm pysus \
         pandera "prefect>=3.0.0,<4.0.0" psycopg2-binary sqlalchemy \
-        pyyaml jsonschema python-dotenv loguru tenacity rich typer pytest
+        pyyaml jsonschema python-dotenv loguru tenacity rich typer \
+        pytest pytest-asyncio pytest-cov pytest-mock ruff
 
 COPY . .
 

@@ -410,22 +410,10 @@ def read_geoparquet(
     Returns:
         GeoDataFrame filtrado
     """
-    filters = None
-    if bbox is not None:
-        lon_min, lat_min, lon_max, lat_max = bbox
-        # Filtros sobre a bbox_col para pushdown no leitor Parquet
-        filters = [
-            ("bbox.xmin", "<=", lon_max),
-            ("bbox.xmax", ">=", lon_min),
-            ("bbox.ymin", "<=", lat_max),
-            ("bbox.ymax", ">=", lat_min),
-        ]
-
     return gpd.read_parquet(
         path,
         columns=columns,
-        filters=filters,
-        engine="pyarrow",
+        bbox=bbox,
     )
 
 

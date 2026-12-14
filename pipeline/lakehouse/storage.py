@@ -85,6 +85,9 @@ class DataAssetRecord:
         return asdict(self)
 
 
+_UNSET = object()
+
+
 class LakehouseStorage:
     """Gerenciador unificado das camadas Bronze, Silver, Gold e Quarentena."""
 
@@ -98,7 +101,7 @@ class LakehouseStorage:
         bucket_bronze: str | None = None,
         bucket_silver: str | None = None,
         bucket_gold: str | None = None,
-        s3_client: Any = None,
+        s3_client: Any = _UNSET,
     ) -> None:
         self.base_path = Path(
             base_path or os.getenv("LAKEHOUSE_PATH", str(pipeline_config.LAKEHOUSE_PATH))
@@ -111,7 +114,7 @@ class LakehouseStorage:
             "quarantine": bucket_bronze or os.getenv("MINIO_BUCKET_BRONZE", pipeline_config.MINIO_BUCKET_BRONZE),
         }
 
-        if s3_client is not None:
+        if s3_client is not _UNSET:
             self._s3_client = s3_client
         else:
             endpoint = minio_endpoint or os.getenv("MINIO_ENDPOINT") or pipeline_config.MINIO_ENDPOINT
