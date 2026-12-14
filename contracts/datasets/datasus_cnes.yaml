@@ -1,0 +1,64 @@
+dataset:
+  id: datasus_cnes
+  source_id: datasus
+  name: "DATASUS — Cadastro Nacional de Estabelecimentos de Saúde (CNES)"
+  institution: "DATASUS / Ministério da Saúde"
+  version: "1.0"
+  domain: health
+  priority: P1
+  operational_status: active
+  license: "Dados Abertos Governamentais (Domínio Público)"
+  attribution: "Fonte: Ministério da Saúde — DATASUS / CNES"
+  incremental_strategy: incremental_date
+  geography:
+    type: point
+    crs: "EPSG:4326"
+    spatial_resolution: health_facility_point
+  temporal:
+    reference_field: competencia
+    update_frequency: monthly
+  schema:
+    - name: co_cnes
+      type: string
+      required: true
+      description: "Código CNES do estabelecimento (7 dígitos)"
+    - name: no_fantasia
+      type: string
+      required: false
+      description: "Nome fantasia do estabelecimento"
+    - name: co_municipio
+      type: string
+      required: true
+      description: "Código IBGE do município (7 dígitos)"
+    - name: tp_unidade
+      type: integer
+      required: false
+      description: "Tipo de estabelecimento de saúde"
+    - name: qt_leitos_sus
+      type: integer
+      required: false
+      description: "Quantidade de leitos disponíveis para o SUS"
+    - name: qt_leitos_total
+      type: integer
+      required: false
+      description: "Quantidade total de leitos cadastrados"
+    - name: competencia
+      type: date
+      required: true
+      description: "Mês/ano de competência CNES"
+    - name: geom
+      type: geometry
+      required: false
+      description: "Ponto georreferenciado em WGS84 (EPSG:4326)"
+  validation:
+    unique:
+      - co_cnes
+      - competencia
+    referential_checks:
+      - "co_municipio exists in atlas.territories(type='municipality')"
+    rules:
+      - "length(co_cnes) == 7"
+      - "qt_leitos_total >= 0 when not null"
+  limitations:
+    - "Dados estritamente públicos e agregados sobre estabelecimentos; não contém prontuários nem dados de pacientes (LGPD)."
+    - "Qualidade de atualização cadastral varia por secretaria municipal de saúde."

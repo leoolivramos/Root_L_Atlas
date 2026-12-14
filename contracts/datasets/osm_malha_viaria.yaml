@@ -1,0 +1,49 @@
+dataset:
+  id: osm_malha_viaria
+  source_id: openstreetmap
+  name: "OpenStreetMap — Malha Viária Regional (Geofabrik)"
+  institution: "OpenStreetMap Contributors / Geofabrik"
+  version: "1.0"
+  domain: infrastructure
+  priority: P1
+  operational_status: active
+  license: "Open Database License (ODbL 1.0)"
+  attribution: "© OpenStreetMap contributors (ODbL 1.0)"
+  incremental_strategy: checksum
+  geography:
+    type: linestring
+    crs: "EPSG:4326"
+    spatial_resolution: road_segment
+  temporal:
+    reference_field: extracted_at
+    update_frequency: weekly
+  schema:
+    - name: osm_id
+      type: integer
+      required: true
+      description: "Identificador oficial da via no OpenStreetMap"
+    - name: highway
+      type: string
+      required: true
+      description: "Classificação funcional da via (motorway, trunk, primary, secondary, tertiary, residential...)"
+    - name: name
+      type: string
+      required: false
+      description: "Nome ou sigla da rodovia/logradouro"
+    - name: length_m
+      type: double
+      required: false
+      description: "Extensão do segmento em metros"
+    - name: geom
+      type: geometry
+      required: true
+      description: "Geometria LineString em WGS84 (EPSG:4326)"
+  validation:
+    unique:
+      - osm_id
+    rules:
+      - "geom is valid and not empty"
+      - "length_m >= 0 when not null"
+  limitations:
+    - "Base colaborativa: cobertura de vias vicinais e rurais pode ser incompleta em municípios remotos."
+    - "Obriga atribuição explícita ODbL 1.0 em todas as exportações e visualizações."

@@ -1,0 +1,64 @@
+dataset:
+  id: inep_censo_escolar
+  source_id: inep
+  name: "INEP — Microdados do Censo da Educação Básica"
+  institution: "INEP — Instituto Nacional de Estudos e Pesquisas Educacionais Anísio Teixeira"
+  version: "1.0"
+  domain: education
+  priority: P0
+  operational_status: active
+  license: "Dados Abertos Governamentais (LAI / Domínio Público)"
+  attribution: "Fonte: INEP — Censo Escolar da Educação Básica"
+  incremental_strategy: incremental_partition
+  geography:
+    type: point
+    crs: "EPSG:4326"
+    spatial_resolution: school_point
+  temporal:
+    reference_field: ano_censo
+    update_frequency: annual
+  schema:
+    - name: co_entidade
+      type: integer
+      required: true
+      description: "Código oficial INEP da escola"
+    - name: no_entidade
+      type: string
+      required: true
+      description: "Nome oficial da instituição de ensino"
+    - name: co_municipio
+      type: string
+      required: true
+      description: "Código IBGE do município (7 dígitos)"
+    - name: tp_dependencia
+      type: integer
+      required: true
+      description: "1=Federal, 2=Estadual, 3=Municipal, 4=Privada"
+    - name: tp_situacao_funcionamento
+      type: integer
+      required: true
+      description: "1=Em atividade, 2=Paralisada, 3=Extinta"
+    - name: qt_mat_bas
+      type: integer
+      required: false
+      description: "Total de matrículas na educação básica"
+    - name: ano_censo
+      type: integer
+      required: true
+      description: "Ano de referência do Censo Escolar"
+    - name: geom
+      type: geometry
+      required: false
+      description: "Ponto georreferenciado em WGS84 (EPSG:4326)"
+  validation:
+    unique:
+      - co_entidade
+      - ano_censo
+    referential_checks:
+      - "co_municipio exists in atlas.territories(type='municipality')"
+    rules:
+      - "tp_dependencia in [1, 2, 3, 4]"
+      - "qt_mat_bas >= 0 when not null"
+  limitations:
+    - "Parte das escolas rurais pode não possuir coordenadas originais precisas; geocodificação auxiliar deve ser registrada com método explícito."
+    - "Ausência de coordenada não implica ausência de escola no município."

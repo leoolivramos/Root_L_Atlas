@@ -1,0 +1,60 @@
+dataset:
+  id: ibge_censo_2022_territorio
+  source_id: ibge
+  name: "IBGE — Malha Territorial, Setores Censitários e Demografia (Censo 2022)"
+  institution: "IBGE — Instituto Brasileiro de Geografia e Estatística"
+  version: "1.0"
+  domain: territory_demography
+  priority: P0
+  operational_status: active
+  license: "Dados Abertos Governamentais (CC-BY 4.0 / Domínio Público)"
+  attribution: "Fonte: IBGE — Censo Demográfico 2022"
+  incremental_strategy: checksum
+  geography:
+    type: multipolygon
+    crs: "EPSG:4326"
+    spatial_resolution: census_sector_and_municipality
+  temporal:
+    reference_field: reference_year
+    update_frequency: decennial_and_annual
+  schema:
+    - name: cd_setor
+      type: string
+      required: true
+      description: "Geocódigo oficial IBGE do setor censitário (15 dígitos)"
+    - name: cd_municipio
+      type: string
+      required: true
+      description: "Código IBGE do município (7 dígitos)"
+    - name: cd_uf
+      type: string
+      required: true
+      description: "Código IBGE da unidade federativa (2 dígitos)"
+    - name: pop_total
+      type: integer
+      required: false
+      description: "População residente total no setor"
+    - name: domicilios_total
+      type: integer
+      required: false
+      description: "Total de domicílios particulares e coletivos"
+    - name: area_km2
+      type: double
+      required: false
+      description: "Área territorial calculada em km²"
+    - name: geom
+      type: geometry
+      required: true
+      description: "Geometria MultiPolygon em WGS84 (EPSG:4326)"
+  validation:
+    unique:
+      - cd_setor
+    referential_checks:
+      - "cd_municipio exists in atlas.territories(type='municipality')"
+    rules:
+      - "length(cd_setor) == 15"
+      - "pop_total >= 0 when not null"
+      - "geom is valid and not empty"
+  limitations:
+    - "Censo Demográfico possui periodicidade decenal; valores intercensitários são estimativas distintas."
+    - "Malhas territoriais podem sofrer retificações anuais pelo IBGE."

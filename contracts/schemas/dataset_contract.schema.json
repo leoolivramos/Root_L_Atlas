@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rootl-atlas.local/contracts/schemas/dataset_contract.schema.json",
+  "title": "RootL Atlas Dataset Contract",
+  "type": "object",
+  "required": ["dataset"],
+  "additionalProperties": false,
+  "properties": {
+    "dataset": {
+      "type": "object",
+      "required": ["id", "source_id", "version", "domain", "license", "geography", "temporal", "schema"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]+$" },
+        "source_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]+$" },
+        "name": { "type": "string" },
+        "institution": { "type": "string" },
+        "version": { "type": "string" },
+        "domain": { "type": "string" },
+        "priority": { "type": "string", "enum": ["P0", "P1", "P2", "P3"] },
+        "operational_status": {
+          "type": "string",
+          "enum": ["active", "planned", "disabled_synthetic", "deprecated"]
+        },
+        "license": { "type": "string" },
+        "attribution": { "type": "string" },
+        "incremental_strategy": {
+          "type": "string",
+          "enum": ["full_refresh", "incremental_date", "incremental_id", "incremental_partition", "checksum"]
+        },
+        "geography": {
+          "type": "object",
+          "required": ["type", "crs"],
+          "properties": {
+            "type": { "type": "string", "enum": ["point", "linestring", "polygon", "multipolygon", "tabular"] },
+            "crs": { "type": ["string", "null"] },
+            "spatial_resolution": { "type": "string" }
+          }
+        },
+        "temporal": {
+          "type": "object",
+          "required": ["reference_field", "update_frequency"],
+          "properties": {
+            "reference_field": { "type": "string" },
+            "update_frequency": { "type": "string" }
+          }
+        },
+        "schema": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "type", "required"],
+            "properties": {
+              "name": { "type": "string" },
+              "type": { "type": "string", "enum": ["string", "integer", "double", "boolean", "date", "timestamp", "geometry", "json"] },
+              "required": { "type": "boolean" },
+              "description": { "type": "string" }
+            }
+          }
+        },
+        "validation": {
+          "type": "object",
+          "properties": {
+            "unique": { "type": "array", "items": { "type": "string" } },
+            "referential_checks": { "type": "array", "items": { "type": "string" } },
+            "rules": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

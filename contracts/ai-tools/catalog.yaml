@@ -1,0 +1,209 @@
+version: "1.0"
+tools:
+  - name: search_datasets
+    category: catalog
+    description: "Busca datasets registrados no catálogo do RootL Atlas por domínio ou palavra-chave."
+    read_only: true
+    max_rows: 50
+    timeout_seconds: 5
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        query: { type: string }
+        domain: { type: string }
+
+  - name: get_dataset_metadata
+    category: catalog
+    description: "Retorna metadados completos, licença, versões e limitações de um dataset."
+    read_only: true
+    max_rows: 1
+    timeout_seconds: 5
+    parameters:
+      type: object
+      required: [dataset_id]
+      additionalProperties: false
+      properties:
+        dataset_id: { type: string }
+
+  - name: get_data_lineage
+    category: governance
+    description: "Recupera proveniência em 3 níveis (arquivo, dataset/versão, indicador) para um ativo ou indicador."
+    read_only: true
+    max_rows: 100
+    timeout_seconds: 5
+    parameters:
+      type: object
+      required: [entity_type, entity_id]
+      additionalProperties: false
+      properties:
+        entity_type: { type: string, enum: [dataset, asset, indicator, run] }
+        entity_id: { type: string }
+
+  - name: search_territories
+    category: territories
+    description: "Localiza territórios (estado, município, distrito, setor) por nome ou código IBGE."
+    read_only: true
+    max_rows: 25
+    timeout_seconds: 5
+    parameters:
+      type: object
+      required: [query]
+      additionalProperties: false
+      properties:
+        query: { type: string, minLength: 2 }
+        territory_type: { type: string, enum: [state, municipality, district, census_sector] }
+
+  - name: get_municipality_profile
+    category: territories
+    description: "Consulta o perfil territorial integrado de um município (demografia, educação, saúde, infraestrutura)."
+    read_only: true
+    max_rows: 1
+    timeout_seconds: 10
+    parameters:
+      type: object
+      required: [municipality_code]
+      additionalProperties: false
+      properties:
+        municipality_code: { type: string, pattern: "^[0-9]{7}$" }
+
+  - name: get_indicator
+    category: analytics
+    description: "Consulta o valor oficial de um indicador territorial com fonte, período e metodologia."
+    read_only: true
+    max_rows: 200
+    timeout_seconds: 10
+    parameters:
+      type: object
+      required: [indicator_id]
+      additionalProperties: false
+      properties:
+        indicator_id: { type: string }
+        municipality_code: { type: string }
+        reference_period: { type: string }
+
+  - name: compare_indicators
+    category: analytics
+    description: "Compara múltiplos indicadores equivalentes para um território ou conjunto de territórios."
+    read_only: true
+    max_rows: 200
+    timeout_seconds: 10
+    parameters:
+      type: object
+      required: [indicator_ids, territory_ids]
+      additionalProperties: false
+      properties:
+        indicator_ids: { type: array, items: { type: string }, minItems: 1, maxItems: 10 }
+        territory_ids: { type: array, items: { type: string }, minItems: 1, maxItems: 20 }
+        reference_period: { type: string }
+
+  - name: get_time_series
+    category: analytics
+    description: "Recupera série histórica de um indicador validando consistência metodológica entre períodos."
+    read_only: true
+    max_rows: 200
+    timeout_seconds: 10
+    parameters:
+      type: object
+      required: [indicator_id, territory_id]
+      additionalProperties: false
+      properties:
+        indicator_id: { type: string }
+        territory_id: { type: string }
+        start_period: { type: string }
+        end_period: { type: string }
+
+  - name: query_spatial_features
+    category: geospatial
+    description: "Executa consulta espacial controlada (interseção, contenção ou proximidade) com limite de feições."
+    read_only: true
+    max_rows: 100
+    timeout_seconds: 15
+    parameters:
+      type: object
+      required: [layer, operation]
+      additionalProperties: false
+      properties:
+        layer: { type: string }
+        operation: { type: string, enum: [intersects, within, buffer] }
+        municipality_code: { type: string }
+        radius_km: { type: number, minimum: 0.1, maximum: 100 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+
+  - name: calculate_accessibility
+    category: geospatial
+    description: "Calcula ou consulta métricas de acessibilidade territorial para educação ou saúde com declaração de método."
+    read_only: true
+    max_rows: 100
+    timeout_seconds: 15
+    parameters:
+      type: object
+      required: [domain, territory_id]
+      additionalProperties: false
+      properties:
+        domain: { type: string, enum: [education, health] }
+        territory_id: { type: string }
+        threshold_km: { type: number, minimum: 0.5, maximum: 100 }
+
+  - name: compare_municipalities
+    category: analytics
+    description: "Compara de 2 a 10 municípios lado a lado em um conjunto de indicadores padronizados."
+    read_only: true
+    max_rows: 100
+    timeout_seconds: 10
+    parameters:
+      type: object
+      required: [municipality_codes, indicator_ids]
+      additionalProperties: false
+      properties:
+        municipality_codes: { type: array, items: { type: string }, minItems: 2, maxItems: 10 }
+        indicator_ids: { type: array, items: { type: string }, minItems: 1, maxItems: 10 }
+
+  - name: run_spatial_analysis
+    category: geospatial
+    description: "Executa análise espacial padronizada (cobertura, ranking de déficit, distribuição de equipamentos)."
+    read_only: true
+    max_rows: 200
+    timeout_seconds: 20
+    parameters:
+      type: object
+      required: [analysis_type, domain]
+      additionalProperties: false
+      properties:
+        analysis_type: { type: string, enum: [coverage_gap, equipment_distribution, density_ranking] }
+        domain: { type: string, enum: [education, health, demography, infrastructure] }
+        state_code: { type: string }
+        limit: { type: integer, minimum: 1, maximum: 150 }
+
+  - name: generate_chart_spec
+    category: visualization
+    description: "Gera especificação estruturada de gráfico a partir de resultados já retornados pelas ferramentas."
+    read_only: true
+    max_rows: 200
+    timeout_seconds: 5
+    parameters:
+      type: object
+      required: [chart_type, title, series]
+      additionalProperties: false
+      properties:
+        chart_type: { type: string, enum: [bar, line, scatter, table] }
+        title: { type: string }
+        x_label: { type: string }
+        y_label: { type: string }
+        series: { type: array, items: { type: object } }
+
+  - name: generate_map_spec
+    category: visualization
+    description: "Gera especificação estruturada de camada/enquadramento cartográfico para o Atlas Explorer."
+    read_only: true
+    max_rows: 200
+    timeout_seconds: 5
+    parameters:
+      type: object
+      required: [layer, title]
+      additionalProperties: false
+      properties:
+        layer: { type: string }
+        title: { type: string }
+        metric: { type: string }
+        territory_codes: { type: array, items: { type: string } }

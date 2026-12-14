@@ -1,0 +1,120 @@
+indicators:
+  - id: population_total
+    name: "População residente total"
+    description: "Total de habitantes residentes na unidade territorial conforme Censo Demográfico IBGE."
+    domain: demography
+    unit: inhabitants
+    formula: "SUM(pop_total)"
+    aggregation_method: sum
+    dimensions: [territory, year]
+    sources: [IBGE]
+    datasets: [ibge_censo_2022_territorio]
+    methodology_version: "1.0"
+    null_semantics: "NULL indica ausência de apuração disponível; nunca substitui por zero."
+    limitations:
+      - "Periodicidade decenal do Censo Demográfico."
+
+  - id: population_density
+    name: "Densidade demográfica"
+    description: "Razão entre população residente e área territorial oficial."
+    domain: demography
+    unit: inhabitants_per_km2
+    formula: "population_total / territorial_area_km2"
+    aggregation_method: ratio
+    dimensions: [municipality, year]
+    sources: [IBGE]
+    datasets: [ibge_censo_2022_territorio]
+    methodology_version: "1.0"
+    null_semantics: "NULL se população ou área for nula ou zero."
+    limitations:
+      - "Média municipal pode mascarar forte concentração urbana em municípios de grande extensão territorial."
+
+  - id: schools_total
+    name: "Total de escolas em atividade"
+    description: "Contagem de estabelecimentos de educação básica em atividade registrados no Censo Escolar."
+    domain: education
+    unit: schools
+    formula: "COUNT(DISTINCT co_entidade) WHERE tp_situacao_funcionamento = 1"
+    aggregation_method: count
+    dimensions: [municipality, year]
+    sources: [INEP]
+    datasets: [inep_censo_escolar]
+    methodology_version: "1.0"
+    null_semantics: "NULL quando o município não constar na apuração do período."
+    limitations:
+      - "Não captura escolas exclusivamente de ensino superior."
+
+  - id: schools_per_10k_inhabitants
+    name: "Escolas ativas por 10 mil habitantes"
+    description: "Proporção de escolas de educação básica em atividade para cada 10.000 habitantes."
+    domain: education
+    unit: schools_per_10k_inhabitants
+    formula: "(schools_total / population_total) * 10000"
+    aggregation_method: ratio
+    dimensions: [municipality, year]
+    sources: [INEP, IBGE]
+    datasets: [inep_censo_escolar, ibge_censo_2022_territorio]
+    methodology_version: "1.0"
+    null_semantics: "NULL quando população ou contagem escolar for ausente."
+    limitations:
+      - "Pode cruzar ano do Censo Escolar (anual) com população do Censo Demográfico mais recente; diferença de período deve ser informada."
+
+  - id: health_facilities_total
+    name: "Estabelecimentos de saúde cadastrados (CNES)"
+    description: "Quantidade total de estabelecimentos de saúde cadastrados no CNES no território."
+    domain: health
+    unit: facilities
+    formula: "COUNT(DISTINCT co_cnes)"
+    aggregation_method: count
+    dimensions: [municipality, period]
+    sources: [DATASUS]
+    datasets: [datasus_cnes]
+    methodology_version: "1.0"
+    null_semantics: "NULL indica ausência de extração para a competência."
+    limitations:
+      - "Inclui unidades públicas e privadas conforme cadastro CNES; filtrar por gestão/SUS quando relevante."
+
+  - id: health_facilities_per_10k_inhabitants
+    name: "Estabelecimentos de saúde por 10 mil habitantes"
+    description: "Razão de estabelecimentos de saúde cadastrados no CNES por 10.000 habitantes."
+    domain: health
+    unit: facilities_per_10k_inhabitants
+    formula: "(health_facilities_total / population_total) * 10000"
+    aggregation_method: ratio
+    dimensions: [municipality, period]
+    sources: [DATASUS, IBGE]
+    datasets: [datasus_cnes, ibge_censo_2022_territorio]
+    methodology_version: "1.0"
+    null_semantics: "NULL se denominador ou numerador ausente."
+    limitations:
+      - "Quantidade de estabelecimentos não reflete diretamente complexidade assistencial ou disponibilidade de leitos."
+
+  - id: sus_beds_per_10k_inhabitants
+    name: "Leitos SUS por 10 mil habitantes"
+    description: "Quantidade de leitos disponíveis ao SUS por 10.000 habitantes."
+    domain: health
+    unit: beds_per_10k_inhabitants
+    formula: "(SUM(qt_leitos_sus) / population_total) * 10000"
+    aggregation_method: ratio
+    dimensions: [municipality, period]
+    sources: [DATASUS, IBGE]
+    datasets: [datasus_cnes, ibge_censo_2022_territorio]
+    methodology_version: "1.0"
+    null_semantics: "NULL se dados de leitos ou população não estiverem disponíveis."
+    limitations:
+      - "Municípios polos concentram leitos que atendem toda a microrregião de saúde."
+
+  - id: road_density_km_per_km2
+    name: "Densidade da malha viária (OSM)"
+    description: "Extensão total de vias mapeadas no OpenStreetMap dividida pela área territorial do município."
+    domain: infrastructure
+    unit: km_per_km2
+    formula: "(SUM(length_m) / 1000.0) / territorial_area_km2"
+    aggregation_method: ratio
+    dimensions: [municipality, period]
+    sources: [OpenStreetMap, IBGE]
+    datasets: [osm_malha_viaria, ibge_censo_2022_territorio]
+    methodology_version: "1.0"
+    null_semantics: "NULL quando a malha ou área municipal não estiver disponível."
+    limitations:
+      - "Sujeito à completude colaborativa do OpenStreetMap em áreas rurais."
