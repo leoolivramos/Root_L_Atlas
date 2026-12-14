@@ -37,12 +37,25 @@ CRIME_TYPES = [
 
 
 class SINESPConnector(BaseConnector):
-    """Conector para ocorrências criminais municipais do SINESP."""
+    """
+    Conector placeholder para ocorrências criminais municipais do SINESP.
+
+    ATENÇÃO (ADR-006 / Governança):
+    A implementação atual gera dados sintéticos para prototipagem e está BLOQUEADA
+    no fluxo oficial (ALLOW_SYNTHETIC_SOURCES=false). Será substituída pela coleta
+    oficial de microdados CSV/XLSX do MJSP/SINESP na Fase 7.
+    """
 
     SOURCE_ID = "sinesp_vde_mun"
+    IS_SYNTHETIC = True
 
-    def __init__(self, **kwargs: Any) -> None:
+    def __init__(self, allow_synthetic: bool | None = None, **kwargs: Any) -> None:
         super().__init__(source_id=self.SOURCE_ID, **kwargs)
+        self.allow_synthetic = (
+            allow_synthetic
+            if allow_synthetic is not None
+            else pipeline_config.ALLOW_SYNTHETIC_SOURCES
+        )
 
     def get_download_url(self, **kwargs: Any) -> str:
         return "https://www.gov.br/mj/pt-br/assuntos/sua-seguranca/seguranca-publica/sinesp"
@@ -55,9 +68,14 @@ class SINESPConnector(BaseConnector):
 
     def ingest(self, municipios_parquet: Path | None = None, **kwargs: Any) -> tuple[Path, IngestionManifest]:
         """
-        Gera/ingere a base municipal consolidada do SINESP para Mato Grosso.
-        Utiliza os municípios oficiais do projeto para garantir integridade referencial.
+        Bloqueado por padrão (ADR-006): dados sintéticos não podem ser ingeridos como oficiais.
         """
+        if not self.allow_synthetic:
+            raise RuntimeError(
+                f"[{self.source_id}] Conector desabilitado por política de governança (ADR-006): "
+                "esta implementação gera dados sintéticos e não deve alimentar bases oficiais. "
+                "Defina ALLOW_SYNTHETIC_SOURCES=true apenas em ambientes isolados de teste."
+            )
         self.bronze_path.mkdir(parents=True, exist_ok=True)
         local_path = self.bronze_path / self.get_local_filename("")
 

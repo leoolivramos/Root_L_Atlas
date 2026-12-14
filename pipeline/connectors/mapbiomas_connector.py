@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 from loguru import logger
 
+import config as pipeline_config
 from connectors.base_connector import BaseConnector, IngestionManifest
 
 MAPBIOMAS_CLASSES = [
@@ -36,12 +37,25 @@ MAPBIOMAS_CLASSES = [
 
 
 class MapBiomasConnector(BaseConnector):
-    """Conector para estatísticas de cobertura do solo do MapBiomas."""
+    """
+    Conector placeholder para estatísticas de cobertura do solo do MapBiomas.
+
+    ATENÇÃO (ADR-006 / Governança):
+    A implementação atual gera proporções sintéticas e está BLOQUEADA no fluxo oficial
+    (ALLOW_SYNTHETIC_SOURCES=false). Será substituída pela leitura oficial de COG/tabelas
+    do MapBiomas na Fase 7.
+    """
 
     SOURCE_ID = "mapbiomas_col11_lu"
+    IS_SYNTHETIC = True
 
-    def __init__(self, **kwargs: Any) -> None:
+    def __init__(self, allow_synthetic: bool | None = None, **kwargs: Any) -> None:
         super().__init__(source_id=self.SOURCE_ID, **kwargs)
+        self.allow_synthetic = (
+            allow_synthetic
+            if allow_synthetic is not None
+            else pipeline_config.ALLOW_SYNTHETIC_SOURCES
+        )
 
     def get_download_url(self, **kwargs: Any) -> str:
         return "https://storage.googleapis.com/mapbiomas-public/brasil/collection-8/lclu/coverage/"
@@ -54,8 +68,14 @@ class MapBiomasConnector(BaseConnector):
 
     def ingest(self, municipios_parquet: Path | None = None, **kwargs: Any) -> tuple[Path, IngestionManifest]:
         """
-        Gera/ingere estatísticas de cobertura e uso da terra consolidadas por município.
+        Bloqueado por padrão (ADR-006): dados sintéticos não podem ser ingeridos como oficiais.
         """
+        if not self.allow_synthetic:
+            raise RuntimeError(
+                f"[{self.source_id}] Conector desabilitado por política de governança (ADR-006): "
+                "esta implementação gera proporções sintéticas e não deve alimentar bases oficiais. "
+                "Defina ALLOW_SYNTHETIC_SOURCES=true apenas em ambientes isolados de teste."
+            )
         self.bronze_path.mkdir(parents=True, exist_ok=True)
         local_path = self.bronze_path / self.get_local_filename("")
 

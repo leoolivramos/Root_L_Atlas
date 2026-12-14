@@ -14,6 +14,7 @@ Responsabilidades:
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -22,9 +23,17 @@ import pandas as pd
 import psycopg2
 from loguru import logger
 from sqlalchemy import create_engine, text
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 import config as pipeline_config
+
+_VALID_SQL_IDENTIFIER = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+
+
+def validate_sql_identifier(identifier: str, label: str = "identificador") -> str:
+    """Valida nomes de schema, tabela ou coluna contra SQL injection."""
+    if not identifier or not _VALID_SQL_IDENTIFIER.match(identifier):
+        raise ValueError(f"SQL {label} inválido: {identifier!r}")
+    return identifier
 
 
 def get_engine(database_url: str | None = None):
@@ -59,6 +68,10 @@ def load_geoparquet_to_postgis(
     Returns:
         Número de registros inseridos/atualizados
     """
+    validate_sql_identifier(schema, "schema")
+    validate_sql_identifier(table_name, "tabela")
+    validate_sql_identifier(pk_column, "chave primária")
+
     logger.info(f"[PostGIS Loader] Carregando {parquet_path.name} → {schema}.{table_name}")
 
     try:
@@ -91,11 +104,15 @@ def load_geoparquet_to_postgis(
     engine = get_engine(database_url)
     total_loaded = 0
 
-    # Inspeciona colunas da tabela de destino no PostGIS para evitar erros com colunas extras
+    # Inspeciona colunas da tabela de destino no PostGIS usando parâmetros bindados
     with engine.connect() as conn:
-        res = conn.execute(text(
-            f"SELECT column_name FROM information_schema.columns WHERE table_schema = '{schema}' AND table_name = '{table_name}'"
-        ))
+        res = conn.execute(
+            text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = :schema AND table_name = :table"
+            ),
+            {"schema": schema, "table": table_name},
+        )
         db_cols = {row[0] for row in res}
 
     if db_cols:
@@ -105,26 +122,43 @@ def load_geoparquet_to_postgis(
             cols_to_keep.remove("id")
         gdf = gdf[cols_to_keep]
 
-    with engine.connect() as conn:
-        if if_exists == "replace":
-            conn.execute(text(f"DELETE FROM {schema}.{table_name}"))
-            conn.commit()
+    # Execução atômica em uma única transação psycopg2 (evita tabela vazia/parcial em caso de falha)
+    raw_conn = engine.raw_connection()
+    try:
+        with raw_conn.cursor() as cur:
+            if if_exists == "replace":
+                cur.execute(f'DELETE FROM "{schema}"."{table_name}"')
 
-        # Carga em chunks utilizando psycopg2 execute_values (alta performance, zero geoalchemy2)
-        for i in range(0, len(gdf), chunksize):
-            chunk = gdf.iloc[i : i + chunksize].copy()
-            _upsert_chunk(chunk, table_name, schema, pk_column, engine, if_exists=if_exists)
-            total_loaded += len(chunk)
-            logger.debug(
-                f"  Chunk {i//chunksize + 1}: {total_loaded:,}/{len(gdf):,} registros"
-            )
+            for i in range(0, len(gdf), chunksize):
+                chunk = gdf.iloc[i : i + chunksize].copy()
+                _upsert_chunk_with_cursor(
+                    cur=cur,
+                    chunk=chunk,
+                    table_name=table_name,
+                    schema=schema,
+                    pk_column=pk_column,
+                    if_exists=if_exists,
+                )
+                total_loaded += len(chunk)
+                logger.debug(
+                    f"  Chunk {i//chunksize + 1}: {total_loaded:,}/{len(gdf):,} registros"
+                )
+        raw_conn.commit()
+    except Exception:
+        raw_conn.rollback()
+        logger.error(
+            f"[PostGIS Loader] Falha durante carga de {schema}.{table_name}; rollback executado."
+        )
+        raise
+    finally:
+        raw_conn.close()
 
     # Atualiza centróide calculado pelo PostGIS (mais preciso para polígonos complexos)
     _update_centroids_in_postgis(table_name, schema, engine)
 
     # Atualiza estatísticas do planer
     with engine.connect() as conn:
-        conn.execute(text(f"ANALYZE {schema}.{table_name}"))
+        conn.execute(text(f'ANALYZE "{schema}"."{table_name}"'))
         conn.commit()
 
     logger.success(
@@ -133,16 +167,16 @@ def load_geoparquet_to_postgis(
     return total_loaded
 
 
-def _upsert_chunk(
+def _upsert_chunk_with_cursor(
+    cur,
     chunk: gpd.GeoDataFrame | pd.DataFrame,
     table_name: str,
     schema: str,
     pk_column: str,
-    engine,
     if_exists: str = "upsert",
 ) -> None:
     """
-    Insere/atualiza registros no PostGIS em alta performance com execute_values.
+    Insere/atualiza um lote no PostGIS usando cursor transacional existente.
     Suporta campos espaciais WKT (geom, centroide) convertidos transparentemente.
     """
     from psycopg2.extras import execute_values
@@ -157,34 +191,32 @@ def _upsert_chunk(
             lambda g: g.wkt if g is not None and hasattr(g, "wkt") and not g.is_empty else None
         )
 
-    cols = [c for c in df.columns]
+    cols = [validate_sql_identifier(str(c), "coluna") for c in df.columns]
     col_list = ", ".join(f'"{c}"' for c in cols)
 
     geom_cols = {"geom", "centroide"} & set(cols)
-    values_template = []
-    for col in cols:
-        if col in geom_cols:
-            values_template.append("ST_GeomFromText(%s, 4326)")
-        else:
-            values_template.append("%s")
+    values_template = [
+        "ST_GeomFromText(%s, 4326)" if col in geom_cols else "%s"
+        for col in cols
+    ]
     val_template = "(" + ", ".join(values_template) + ")"
 
     if if_exists == "upsert" and pk_column in cols:
         non_pk_cols = [c for c in cols if c != pk_column]
         update_set = ", ".join(f'"{c}" = EXCLUDED."{c}"' for c in non_pk_cols)
         sql = f"""
-            INSERT INTO {schema}.{table_name} ({col_list})
+            INSERT INTO "{schema}"."{table_name}" ({col_list})
             VALUES %s
             ON CONFLICT ("{pk_column}") DO UPDATE SET {update_set}
         """
     elif if_exists in ("replace", "append"):
         sql = f"""
-            INSERT INTO {schema}.{table_name} ({col_list})
+            INSERT INTO "{schema}"."{table_name}" ({col_list})
             VALUES %s
         """
     else:
         sql = f"""
-            INSERT INTO {schema}.{table_name} ({col_list})
+            INSERT INTO "{schema}"."{table_name}" ({col_list})
             VALUES %s
             ON CONFLICT DO NOTHING
         """
@@ -193,12 +225,29 @@ def _upsert_chunk(
         tuple(None if pd.isna(v) else v for v in row)
         for row in df.itertuples(index=False, name=None)
     ]
+    execute_values(cur, sql, records, template=val_template, page_size=2000)
 
+
+def _upsert_chunk(
+    chunk: gpd.GeoDataFrame | pd.DataFrame,
+    table_name: str,
+    schema: str,
+    pk_column: str,
+    engine,
+    if_exists: str = "upsert",
+) -> None:
+    """Wrapper retrocompatível para inserção de chunk em transação isolada."""
+    validate_sql_identifier(schema, "schema")
+    validate_sql_identifier(table_name, "tabela")
+    validate_sql_identifier(pk_column, "chave primária")
     raw_conn = engine.raw_connection()
     try:
         with raw_conn.cursor() as cur:
-            execute_values(cur, sql, records, template=val_template, page_size=2000)
+            _upsert_chunk_with_cursor(cur, chunk, table_name, schema, pk_column, if_exists)
         raw_conn.commit()
+    except Exception:
+        raw_conn.rollback()
+        raise
     finally:
         raw_conn.close()
 
@@ -212,16 +261,22 @@ def _update_centroids_in_postgis(
     Atualiza a coluna centroide usando ST_PointOnSurface do PostGIS.
     Mais robusto que o centróide geométrico para polígonos côncavos.
     """
+    validate_sql_identifier(schema, "schema")
+    validate_sql_identifier(table_name, "tabela")
     try:
         with engine.connect() as conn:
-            res = conn.execute(text(
-                f"SELECT 1 FROM information_schema.columns WHERE table_schema = '{schema}' AND table_name = '{table_name}' AND column_name = 'centroide'"
-            ))
+            res = conn.execute(
+                text(
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_schema = :schema AND table_name = :table AND column_name = 'centroide'"
+                ),
+                {"schema": schema, "table": table_name},
+            )
             if not res.fetchone():
                 return
 
             sql = f"""
-                UPDATE {schema}.{table_name}
+                UPDATE "{schema}"."{table_name}"
                 SET centroide = ST_PointOnSurface(geom)
                 WHERE geom IS NOT NULL
                   AND (centroide IS NULL OR ST_IsEmpty(centroide))
@@ -240,27 +295,26 @@ def load_accessibility_to_postgis(
     database_url: str | None = None,
     schema: str = "atlas",
 ) -> int:
-    """Carrega tabela de acessibilidade (sem geometria) para PostGIS."""
-    logger.info(f"[PostGIS Loader] Carregando acessibilidade...")
+    """Carrega tabela de acessibilidade (sem geometria) para PostGIS de forma atômica."""
+    validate_sql_identifier(schema, "schema")
+    logger.info("[PostGIS Loader] Carregando acessibilidade...")
 
     df = pd.read_parquet(parquet_path)
     engine = get_engine(database_url)
 
-    with engine.connect() as conn:
-        conn.execute(text(f"DELETE FROM {schema}.acessibilidade_educacional"))
-        conn.commit()
-
-    df.to_sql(
-        "acessibilidade_educacional",
-        con=engine,
-        schema=schema,
-        if_exists="append",
-        index=False,
-        chunksize=10_000,
-    )
+    with engine.begin() as conn:
+        conn.execute(text(f'DELETE FROM "{schema}".acessibilidade_educacional'))
+        df.to_sql(
+            "acessibilidade_educacional",
+            con=conn,
+            schema=schema,
+            if_exists="append",
+            index=False,
+            chunksize=10_000,
+        )
 
     with engine.connect() as conn:
-        conn.execute(text(f"ANALYZE {schema}.acessibilidade_educacional"))
+        conn.execute(text(f'ANALYZE "{schema}".acessibilidade_educacional'))
         conn.commit()
 
     logger.success(f"[PostGIS Loader] Acessibilidade: {len(df):,} registros")

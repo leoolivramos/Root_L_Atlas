@@ -94,8 +94,12 @@ class BaseConnector(ABC):
         minio_secret_key: str | None = None,
         minio_bucket: str | None = None,
         minio_secure: bool | None = None,
+        verify_ssl: bool | None = None,
     ) -> None:
         self.source_id = source_id
+        self.verify_ssl = (
+            verify_ssl if verify_ssl is not None else pipeline_config.PIPELINE_VERIFY_SSL
+        )
         resolved_base = bronze_base_path or os.getenv("LAKEHOUSE_PATH", str(pipeline_config.LAKEHOUSE_PATH))
         self.bronze_base_path = Path(resolved_base)
         self.bronze_path = self.bronze_base_path / self.source_id
@@ -202,15 +206,22 @@ class BaseConnector(ABC):
                 "Chrome/120.0.0.0 Safari/537.36"
             )
         }
-        ssl_ctx = ssl.create_default_context()
-        ssl_ctx.check_hostname = False
-        ssl_ctx.verify_mode = ssl.CERT_NONE
-        try:
-            ssl_ctx.set_ciphers("DEFAULT@SECLEVEL=1")
-        except Exception:
-            pass
+        verify_param: bool | ssl.SSLContext = True
+        if not self.verify_ssl:
+            logger.warning(
+                f"[{self.source_id}] Verificação TLS/SSL desabilitada explicitamente "
+                "(verify_ssl=False). Use apenas para servidores governamentais com cadeia legada."
+            )
+            ssl_ctx = ssl.create_default_context()
+            ssl_ctx.check_hostname = False
+            ssl_ctx.verify_mode = ssl.CERT_NONE
+            try:
+                ssl_ctx.set_ciphers("DEFAULT@SECLEVEL=1")
+            except Exception:
+                pass
+            verify_param = ssl_ctx
 
-        with httpx.stream("GET", url, headers=headers, verify=ssl_ctx, follow_redirects=True, timeout=300.0) as resp:
+        with httpx.stream("GET", url, headers=headers, verify=verify_param, follow_redirects=True, timeout=300.0) as resp:
             resp.raise_for_status()
             total = int(resp.headers.get("content-length", 0))
             downloaded = 0

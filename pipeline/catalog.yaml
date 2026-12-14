@@ -206,6 +206,8 @@ sources:
     name: "Ocorrências e Vítimas por Município"
     agency: "SINESP — Sistema Nacional de Informações de Segurança Pública"
     domain: "segurança"
+    status: "disabled_synthetic"          # ADR-006: bloqueado até ingestão oficial real do MJSP/SINESP
+    data_authenticity: "synthetic_placeholder"
     format: "CSV"
     spatial_resolution: "municipio"    # RESOLUÇÃO MÁXIMA — NUNCA EXTRAPOLAR
     update_frequency: "mensal"
@@ -274,6 +276,8 @@ sources:
     name: "Cobertura e Uso da Terra — Coleção 11"
     agency: "MapBiomas"
     domain: "meio_ambiente"
+    status: "disabled_synthetic"          # ADR-006: bloqueado até leitura real COG/tabelas oficiais
+    data_authenticity: "synthetic_placeholder"
     format: "GeoTIFF (COG)"
     spatial_resolution: "celula_matricial_30m"
     update_frequency: "anual"

@@ -1,18 +1,19 @@
 """
 pipeline/flows/main_pipeline.py
 ==================================
-Fluxo principal de orquestração — Prefect 2.
+Fluxo principal de orquestração — Prefect 3.
 
-Orquestra o pipeline completo de Mato Grosso (MT):
+Orquestra o pipeline completo de Mato Grosso (MT) com governança ADR-006:
   1. Território & Setores (IBGE 2022)
-  2. Educação (INEP Censo Escolar 2024)
+  2. Educação (INEP Censo Escolar)
   3. Acessibilidade Educacional (Métricas Euclidianas)
   4. Saúde (DATASUS CNES)
   5. Infraestrutura & Mobilidade (OpenStreetMap / Geofabrik)
-  6. Segurança Pública (SINESP / MJSP)
-  7. Meio Ambiente & Uso do Solo (MapBiomas Coleção 11)
+  6. Meio Ambiente — Focos de Calor (INPE BDQueimadas)
+  7. Portal de Dados Abertos MT (SEPLAG PIB, INTERMAT, SEMA, SESP) & IBGE Downloads
 
-Linhagem de dados registrada nativamente pelo Prefect e MinIO.
+Nota de governança (ADR-006): conectores sintéticos (SINESP/MapBiomas placeholder)
+são ignorados no fluxo padrão e só executam mediante ALLOW_SYNTHETIC_SOURCES=true.
 """
 
 from __future__ import annotations
@@ -38,7 +39,12 @@ pipeline_config.configure_pipeline_logging()
 try:
     from prefect import flow, task
     from prefect.artifacts import create_markdown_artifact
-    from prefect.task_runners import ConcurrentTaskRunner
+    try:
+        # Prefect 3
+        from prefect.task_runners import ThreadPoolTaskRunner as _AtlasTaskRunner
+    except ImportError:
+        # Fallback compatível com Prefect 2
+        from prefect.task_runners import ConcurrentTaskRunner as _AtlasTaskRunner
     PREFECT_AVAILABLE = True
 except ImportError:
     PREFECT_AVAILABLE = False
@@ -46,7 +52,7 @@ except ImportError:
         return func if func else lambda f: f
     def task(func=None, **kwargs):
         return func if func else lambda f: f
-    class ConcurrentTaskRunner:
+    class _AtlasTaskRunner:
         pass
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -866,15 +872,21 @@ def task_load_localidades(gold_parquet: Path) -> int:
 
 @flow(
     name="rootl-atlas-pipeline-mt",
-    description="Pipeline Completo RootL Atlas: Território, Educação, Saúde, Mobilidade, Segurança, Meio Ambiente e Dados Abertos MT",
-    task_runner=ConcurrentTaskRunner() if PREFECT_AVAILABLE else None,
+    description="Pipeline Completo RootL Atlas: Território, Educação, Saúde, Mobilidade, Meio Ambiente e Dados Abertos MT",
+    task_runner=_AtlasTaskRunner() if PREFECT_AVAILABLE else None,
 )
 def main_pipeline(
     ano_censo: int = 2024,
     skip_ingest: bool = False,
     dry_run: bool = False,
+    include_synthetic: bool | None = None,
 ) -> dict:
-    """Fluxo unificado do RootL Atlas cobrindo todas as entidades e cruzamentos do Portal de Dados Abertos MT."""
+    """Fluxo unificado do RootL Atlas (ADR-006: fontes sintéticas bloqueadas por padrão)."""
+    allow_synthetic = (
+        include_synthetic
+        if include_synthetic is not None
+        else pipeline_config.ALLOW_SYNTHETIC_SOURCES
+    )
     start = datetime.now(timezone.utc)
     logger.info(
         f"{'='*60}\n"
@@ -1006,9 +1018,20 @@ def main_pipeline(
             agro_silver=agro_silver,
         )
 
-    # Ingestão Bronze contextual (SINESP e MapBiomas usam municípios consolidados)
-    sinesp_csv = task_ingest_sinesp(municipios_parquet=municipios_gold)
-    mapbiomas_pq = task_ingest_mapbiomas(municipios_parquet=municipios_gold)
+    # Ingestão Bronze contextual — ADR-006: conectores sintéticos bloqueados por padrão
+    sinesp_csv = None
+    mapbiomas_pq = None
+    if allow_synthetic:
+        logger.warning(
+            "ALLOW_SYNTHETIC_SOURCES ativo: executando conectores placeholder (SINESP / MapBiomas). "
+            "Não utilize estes dados como estatísticas oficiais."
+        )
+        sinesp_csv = task_ingest_sinesp(municipios_parquet=municipios_gold)
+        mapbiomas_pq = task_ingest_mapbiomas(municipios_parquet=municipios_gold)
+    else:
+        logger.info(
+            "[Governança ADR-006] Conectores sintéticos (SINESP/MapBiomas) ignorados no fluxo padrão."
+        )
 
     # ── 3. Silver & Gold: Educação & Acessibilidade ────────────
     escolas_silver = task_inep_to_silver(inep_zip)
@@ -1023,16 +1046,20 @@ def main_pipeline(
     osm_silver = task_osm_to_silver(osm_pbf)
     osm_gold = task_osm_to_gold(osm_silver)
 
-    # ── 6. Silver & Gold: Segurança (SINESP + Cruzamento SESP-MT) ──
-    sesp_silver = None
-    if sesp_violencia_pq and sesp_violencia_pq.exists():
-        sesp_silver = task_sesp_violencia_to_silver(sesp_violencia_pq, municipios_parquet=municipios_gold)
-    sinesp_silver = task_sinesp_to_silver(sinesp_csv, sesp_silver_path=sesp_silver)
-    sinesp_gold = task_sinesp_to_gold(sinesp_silver, municipios_gold=municipios_gold)
+    # ── 6. Silver & Gold: Segurança (somente se fonte habilitada) ──
+    sinesp_gold = None
+    if sinesp_csv and sinesp_csv.exists():
+        sesp_silver = None
+        if sesp_violencia_pq and sesp_violencia_pq.exists():
+            sesp_silver = task_sesp_violencia_to_silver(sesp_violencia_pq, municipios_parquet=municipios_gold)
+        sinesp_silver = task_sinesp_to_silver(sinesp_csv, sesp_silver_path=sesp_silver)
+        sinesp_gold = task_sinesp_to_gold(sinesp_silver, municipios_gold=municipios_gold)
 
-    # ── 7. Silver & Gold: Meio Ambiente (MapBiomas & INPE) ─────
-    mapbiomas_silver = task_mapbiomas_to_silver(mapbiomas_pq)
-    mapbiomas_gold = task_mapbiomas_to_gold(mapbiomas_silver)
+    # ── 7. Silver & Gold: Meio Ambiente (INPE real + MapBiomas somente se habilitado) ──
+    mapbiomas_gold = None
+    if mapbiomas_pq and mapbiomas_pq.exists():
+        mapbiomas_silver = task_mapbiomas_to_silver(mapbiomas_pq)
+        mapbiomas_gold = task_mapbiomas_to_gold(mapbiomas_silver)
     queimadas_silver = task_inpe_queimadas_to_silver(inpe_queimadas_csvs)
     queimadas_gold, queimadas_resumo_gold = task_inpe_queimadas_to_gold(
         queimadas_silver,
@@ -1045,8 +1072,8 @@ def main_pipeline(
     n_acessib = task_load_acessibilidade(acessib_gold)
     n_cnes = task_load_cnes(cnes_gold)
     n_osm = task_load_osm(osm_gold)
-    n_sinesp = task_load_sinesp(sinesp_gold)
-    n_mapbiomas = task_load_mapbiomas(mapbiomas_gold)
+    n_sinesp = task_load_sinesp(sinesp_gold) if sinesp_gold else 0
+    n_mapbiomas = task_load_mapbiomas(mapbiomas_gold) if mapbiomas_gold else 0
     n_queimadas, n_queimadas_resumo = task_load_inpe_queimadas(
         queimadas_gold,
         queimadas_resumo_gold,
@@ -1169,17 +1196,23 @@ def run(
     ano_censo: int = typer.Option(2024, help="Ano do Censo Escolar INEP"),
     skip_ingest: bool = typer.Option(False, help="Pular download Bronze"),
     dry_run: bool = typer.Option(False, help="Apenas validar sem executar"),
-    register_only: bool = typer.Option(False, help="Registrar flows no Prefect sem executar"),
+    register_only: bool = typer.Option(False, help="Validar e registrar metadados de flows no Prefect 3 sem executar"),
+    include_synthetic: bool = typer.Option(False, help="Incluir conectores sintéticos (somente dev/testes)"),
 ) -> None:
     """Executa o pipeline do RootL Atlas."""
     if register_only:
-        logger.info("Registrando flows no Prefect...")
+        _validate_catalog_and_schemas()
+        logger.info(
+            "Prefect 3 worker ativo — flows disponíveis para deploy/execução: "
+            "['rootl-atlas-pipeline-mt', 'ibge-downloads-flow']"
+        )
         return
 
     result = main_pipeline(
         ano_censo=ano_censo,
         skip_ingest=skip_ingest,
         dry_run=dry_run,
+        include_synthetic=include_synthetic or pipeline_config.ALLOW_SYNTHETIC_SOURCES,
     )
     if result.get("status") == "success":
         logger.success("Pipeline executado com sucesso!")

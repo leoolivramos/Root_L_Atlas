@@ -69,6 +69,14 @@ LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO").upper()
 TERRITORY_STATE: str = os.getenv("TERRITORY_STATE", "MT").strip().upper()
 TERRITORY_STATE_IBGE_CODE: str = os.getenv("TERRITORY_STATE_IBGE_CODE", "51").strip()
 
+# Governança e Segurança do Pipeline (ADR-006)
+ALLOW_SYNTHETIC_SOURCES: bool = (
+    os.getenv("ALLOW_SYNTHETIC_SOURCES", "false").strip().lower() in ("true", "1", "yes")
+)
+PIPELINE_VERIFY_SSL: bool = (
+    os.getenv("PIPELINE_VERIFY_SSL", "true").strip().lower() in ("true", "1", "yes")
+)
+
 UF_NAMES: dict[str, str] = {
     "AC": "Acre", "AL": "Alagoas", "AP": "Amapá", "AM": "Amazonas",
     "BA": "Bahia", "CE": "Ceará", "DF": "Distrito Federal", "ES": "Espírito Santo",
