@@ -18,7 +18,7 @@ LAKEHOUSE_PATH ?= ./data
 API_PORT ?= 8000
 
 .PHONY: help up down build logs pipeline-run pipeline-dry-run test-pipeline test-api \
-        db-init db-shell minio-setup reset clean
+        db-init db-upgrade db-migrate-history db-shell minio-setup reset clean
 
 ## ──────────────────────────────────────────────────────────
 ## RootL Atlas — Makefile de desenvolvimento
@@ -59,6 +59,12 @@ logs-pipeline: ## Logs apenas do pipeline
 db-init: ## Executa scripts de inicialização do banco (init.sql + indexes.sql)
 	docker compose exec $(POSTGRES_HOST) psql -U $(POSTGRES_USER) -d $(POSTGRES_DB) -f /docker-entrypoint-initdb.d/01_init.sql
 	docker compose exec $(POSTGRES_HOST) psql -U $(POSTGRES_USER) -d $(POSTGRES_DB) -f /docker-entrypoint-initdb.d/02_indexes.sql
+
+db-upgrade: ## Aplica migrações Alembic pendentes (atlas + atlas_meta)
+	docker compose run --rm api alembic upgrade head
+
+db-migrate-history: ## Exibe histórico de migrações Alembic
+	docker compose run --rm api alembic history --verbose
 
 db-shell: ## Abre um shell psql no banco
 	docker compose exec $(POSTGRES_HOST) psql -U $(POSTGRES_USER) -d $(POSTGRES_DB)
