@@ -24,11 +24,11 @@ O RootL Atlas não é um painel de visualização estático. É uma **plataforma
 |--------|-----------|---------------|
 | **Pipeline** | Python 3.11 + GeoPandas 1.0 + DuckDB | Processamento geoespacial eficiente single-node (ADR-001) |
 | **Formatos** | GeoParquet + bbox_col | Filtro espacial por pushdown (ADR-002, 26x mais rápido) |
-| **Banco** | PostgreSQL 15 + PostGIS 3.4 | ST_AsMVT + GiST indexes para tiles em tempo real |
+| **Banco** | PostgreSQL 16 + PostGIS 3.4 | ST_AsMVT + GiST indexes para tiles em tempo real |
 | **Tiles** | ST_AsMVT (PostGIS) | Zero serialização Python, latência <100ms P99 (ADR-003) |
-| **API** | FastAPI + asyncpg | Pool de conexões nativo, respostas ORJson |
+| **API** | FastAPI + asyncpg + Alembic | Pool de conexões nativo, `/api/v1`, migrações versionadas |
 | **Frontend** | Vue 3 + Pinia + MapLibre GL 4 | Reatividade de estado, tiles MVT nativos |
-| **Orquestração** | Prefect 2 | Linhagem de execução, retries automáticos |
+| **Orquestração** | Prefect 3 | Linhagem de execução, retries automáticos |
 | **Armazenamento** | MinIO (S3-compatível) | Lakehouse local, migrável para S3/GCS |
 
 ---
@@ -178,6 +178,9 @@ make reset          # Para e apaga TODOS os volumes
 | [ADR-003](docs/adr/ADR-003-mvt-postgis.md) | ST_AsMVT PostGIS | Zero serialização Python, <100ms P99 |
 | [ADR-004](docs/adr/ADR-004-integracao-dados-abertos-mt.md) | Dados Abertos MT | Segregação de novas camadas (INTERMAT, SEMA) vs cruzamentos (SEPLAG PIB, SESP) e resolução ética |
 | [ADR-005](docs/adr/ADR-005-integracao-downloads-estatisticas-ibge.md) | Downloads IBGE | Favelas, Quilombolas e Localidades como novas entidades; rendimento e agropecuária cruzados |
+| [ADR-006](docs/adr/ADR-006-evolucao-arquitetural-v2.md) | Evolução v2.0 | Plataforma modular nacional, contratos em `contracts/`, governança `atlas_meta` (Alembic), remoção de conectores sintéticos, API `/api/v1` e Atlas Intelligence (OpenAI) |
+
+Consulte também a [Auditoria Técnica v2.0](docs/architecture/auditoria-tecnica-v2.md).
 
 ---
 
