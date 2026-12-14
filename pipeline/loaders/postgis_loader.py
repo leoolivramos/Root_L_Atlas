@@ -319,3 +319,73 @@ def load_accessibility_to_postgis(
 
     logger.success(f"[PostGIS Loader] Acessibilidade: {len(df):,} registros")
     return len(df)
+
+
+def load_health_accessibility_to_postgis(
+    parquet_path: Path,
+    database_url: str | None = None,
+    schema: str = "atlas",
+) -> int:
+    """Carrega tabela de acessibilidade à saúde (CNES) para PostGIS de forma atômica."""
+    validate_sql_identifier(schema, "schema")
+    df = pd.read_parquet(parquet_path)
+    engine = get_engine(database_url)
+
+    with engine.begin() as conn:
+        conn.execute(text(f'DELETE FROM "{schema}".acessibilidade_saude'))
+        df.to_sql(
+            "acessibilidade_saude",
+            con=conn,
+            schema=schema,
+            if_exists="append",
+            index=False,
+            chunksize=10_000,
+        )
+
+    with engine.connect() as conn:
+        conn.execute(text(f'ANALYZE "{schema}".acessibilidade_saude'))
+        conn.commit()
+
+    logger.success(f"[PostGIS Loader] Acessibilidade Saúde: {len(df):,} registros")
+    return len(df)
+
+
+def load_road_metrics_to_postgis(
+    parquet_path: Path,
+    database_url: str | None = None,
+    schema: str = "atlas",
+) -> int:
+    """Carrega métricas viárias municipais (OSM) para PostGIS de forma atômica."""
+    validate_sql_identifier(schema, "schema")
+    df = pd.read_parquet(parquet_path)
+    engine = get_engine(database_url)
+
+    with engine.begin() as conn:
+        conn.execute(text(f'DELETE FROM "{schema}".metricas_viarias_municipais'))
+        df.to_sql(
+            "metricas_viarias_municipais",
+            con=conn,
+            schema=schema,
+            if_exists="append",
+            index=False,
+            chunksize=5_000,
+        )
+
+    with engine.connect() as conn:
+        conn.execute(text(f'ANALYZE "{schema}".metricas_viarias_municipais'))
+        conn.commit()
+
+    logger.success(f"[PostGIS Loader] Métricas Viárias Municipais: {len(df):,} municípios")
+    return len(df)
+
+
+def refresh_territories_and_summary(database_url: str | None = None) -> int:
+    """Sincroniza `atlas.territories` a partir das tabelas carregadas e atualiza a MV municipal."""
+    engine = get_engine(database_url)
+    with engine.begin() as conn:
+        count = conn.execute(text("SELECT atlas.sync_territories_from_legacy()")).scalar() or 0
+        conn.execute(text("REFRESH MATERIALIZED VIEW atlas.mv_municipality_summary"))
+    logger.success(
+        f"[PostGIS Loader] Territórios canônicos sincronizados ({count:,}) e MV municipal atualizada."
+    )
+    return int(count)
