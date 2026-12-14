@@ -15,4 +15,4 @@ RUN pip install --no-cache-dir \
 COPY . .
 
 EXPOSE 8000
-CMD ["sh", "-c", "uvicorn main:app --host ${API_HOST:-0.0.0.0} --port ${API_PORT:-8000} --workers 2"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn main:app --host ${API_HOST:-0.0.0.0} --port ${API_PORT:-8000} --workers 2"]
