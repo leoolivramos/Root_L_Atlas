@@ -17,8 +17,8 @@ MINIO_BUCKET_GOLD ?= atlas-gold
 LAKEHOUSE_PATH ?= ./data
 API_PORT ?= 8000
 
-.PHONY: help up down build logs pipeline-run pipeline-dry-run test-pipeline test-api \
-        db-init db-upgrade db-migrate-history db-shell minio-setup reset clean
+.PHONY: help up up-monitoring down build logs pipeline-run pipeline-dry-run test-pipeline test-api \
+        db-init db-upgrade db-migrate-history db-shell minio-setup backup reset clean
 
 ## ──────────────────────────────────────────────────────────
 ## RootL Atlas — Makefile de desenvolvimento
@@ -38,6 +38,14 @@ up: ## Sobe todos os serviços (PostGIS, MinIO, API, Frontend, Prefect)
 	@echo "  API:      http://localhost:$(API_PORT)/docs"
 	@echo "  MinIO:    http://localhost:9001 ($(MINIO_ROOT_USER) / $(MINIO_ROOT_PASSWORD))"
 	@echo "  Prefect:  http://localhost:4200"
+
+up-monitoring: ## Sobe stack completa incluindo Prometheus (9090) e Grafana (3001)
+	docker compose --profile monitoring up -d --build
+	@echo "  Prometheus: http://localhost:9090"
+	@echo "  Grafana:    http://localhost:3001"
+
+backup: ## Executa backup do PostgreSQL + manifestos com checksum SHA-256
+	bash infra/scripts/backup.sh
 
 down: ## Para todos os serviços
 	docker compose down

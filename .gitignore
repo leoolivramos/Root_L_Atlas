@@ -45,6 +45,7 @@ data/*
 *.pbf
 *.geojson
 
-# Logs & Prefect
+# Logs, Backups & Prefect
 *.log
 .prefect/
+backups/

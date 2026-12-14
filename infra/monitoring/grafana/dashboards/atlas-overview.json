@@ -1,0 +1,41 @@
+{
+  "title": "RootL Atlas v2.0 — Observabilidade & IA",
+  "uid": "rootl-atlas-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Requisições HTTP Totais",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "sum(atlas_http_requests_total)" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Latência P95 MVT (s) — Alvo < 0.30s",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(atlas_http_request_duration_seconds_bucket{route_group=\"mvt_tiles\"}[5m])) by (le))"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Tokens OpenAI Acumulados",
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
+      "targets": [{ "expr": "atlas_ai_tokens_total" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Custo Estimado IA (USD)",
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
+      "targets": [{ "expr": "atlas_ai_estimated_cost_usd_total" }]
+    }
+  ]
+}

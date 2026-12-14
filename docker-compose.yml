@@ -16,6 +16,8 @@ volumes:
   minio_data:
   prefect_data:
   lakehouse_data:
+  prometheus_data:
+  grafana_data:
 
 services:
   # ─────────────────────────────────────────────────────────
@@ -297,5 +299,42 @@ services:
       - "5173:5173"
     depends_on:
       - api
+    networks:
+      - atlas-net
+
+  # ─────────────────────────────────────────────────────────
+  # Observabilidade Opcional (docker compose --profile monitoring up -d)
+  # ─────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: atlas-prometheus
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - api
+    networks:
+      - atlas-net
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    container_name: atlas-grafana
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-atlas_grafana_dev}
+    volumes:
+      - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
     networks:
       - atlas-net
