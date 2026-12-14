@@ -100,6 +100,7 @@ services:
       - atlas-net
     entrypoint: >
       /bin/sh -c "
+        set -e;
         mc alias set local http://${MINIO_ENDPOINT:-minio:9000} ${MINIO_ROOT_USER:-${MINIO_ACCESS_KEY:-atlasadmin}} ${MINIO_ROOT_PASSWORD:-${MINIO_SECRET_KEY:-atlasadmin}};
         mc mb --ignore-existing local/${MINIO_BUCKET_BRONZE:-atlas-bronze};
         mc mb --ignore-existing local/${MINIO_BUCKET_SILVER:-atlas-silver};
@@ -118,7 +119,8 @@ services:
     restart: unless-stopped
     environment:
       PREFECT_UI_URL: http://localhost:4200
-      PREFECT_API_URL: http://0.0.0.0:4200/api
+      PREFECT_UI_API_URL: http://localhost:4200/api
+      PREFECT_API_URL: http://localhost:4200/api
       PREFECT_SERVER_API_HOST: 0.0.0.0
     volumes:
       - prefect_data:/root/.prefect
@@ -129,7 +131,7 @@ services:
     command: prefect server start
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health')"]
-      interval: 30s
+      interval: 15s
       timeout: 10s
       retries: 5
 
@@ -180,13 +182,13 @@ services:
       - atlas-net
     command: >
       sh -c "
-        prefect worker start --pool 'default-agent-pool' --type process &
-        python /app/flows/main_pipeline.py --register-only;
-        wait
+        python /app/flows/main_pipeline.py --register-only &&
+        exec prefect worker start --pool 'default-agent-pool' --type process
       "
 
   # Execução manual/avulsa do Pipeline (usado pelo Makefile)
   pipeline:
+    profiles: ["pipeline"]
     build:
       context: ./pipeline
       dockerfile: Dockerfile
