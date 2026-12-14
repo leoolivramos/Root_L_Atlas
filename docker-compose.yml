@@ -253,9 +253,13 @@ services:
       TERRITORY_STATE: ${TERRITORY_STATE:-MT}
       TERRITORY_STATE_IBGE_CODE: ${TERRITORY_STATE_IBGE_CODE:-51}
       CONTRACTS_DIR: /app/contracts
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+      OPENAI_MAX_TOKENS_PER_REQUEST: ${OPENAI_MAX_TOKENS_PER_REQUEST:-2000}
     volumes:
       - ./api:/app
       - ./contracts:/app/contracts:ro
+      - ./docs:/app/docs:ro
     ports:
       - "${API_PORT:-8000}:${API_PORT:-8000}"
     depends_on:

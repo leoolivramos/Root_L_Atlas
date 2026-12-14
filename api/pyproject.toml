@@ -23,6 +23,7 @@ dependencies = [
     "orjson>=3.10.9",        # JSON ultra-rápido
     "shapely>=2.0.6",
     "pyproj>=3.7.0",
+    "openai>=1.68.0",
 ]
 
 [project.optional-dependencies]
