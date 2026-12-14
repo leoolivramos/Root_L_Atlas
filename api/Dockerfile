@@ -7,9 +7,10 @@ WORKDIR /app
 
 COPY pyproject.toml ./
 RUN pip install --no-cache-dir \
-    fastapi uvicorn[standard] asyncpg sqlalchemy[asyncio] \
-    pydantic pydantic-settings python-dotenv loguru orjson \
-    shapely pyproj
+    fastapi "uvicorn[standard]" asyncpg "sqlalchemy[asyncio]" \
+    alembic psycopg2-binary pydantic pydantic-settings pyyaml \
+    python-dotenv loguru orjson shapely pyproj \
+    pytest pytest-asyncio httpx pytest-cov
 
 COPY . .
 

@@ -38,9 +38,9 @@ dependencies = [
     # Validação de esquemas
     "pandera[geopandas]>=0.20.0",
     
-    # Orquestração
-    "prefect>=2.20.0",
-    "prefect-sqlalchemy>=0.4.0",
+    # Orquestração (alinhado ao container Prefect 3)
+    "prefect>=3.0.0,<4.0.0",
+    "jsonschema>=4.23.0",
     
     # Banco de dados
     "psycopg2-binary>=2.9.10",

@@ -19,8 +19,8 @@ RUN pip install --no-cache-dir hatchling && \
     pip install --no-cache-dir \
         geopandas pyogrio pyarrow shapely fiona rasterio pyproj \
         duckdb duckdb-engine httpx aiohttp boto3 tqdm pysus \
-        pandera prefect prefect-sqlalchemy psycopg2-binary sqlalchemy \
-        pyyaml python-dotenv loguru tenacity rich typer
+        pandera "prefect>=3.0.0,<4.0.0" psycopg2-binary sqlalchemy \
+        pyyaml jsonschema python-dotenv loguru tenacity rich typer pytest
 
 COPY . .
 
