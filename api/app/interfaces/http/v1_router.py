@@ -22,6 +22,8 @@ from app.infrastructure.contracts_loader import (
     resolve_contracts_dir,
 )
 from app.infrastructure.observability import get_correlation_id
+from app.interfaces.http.catalog_router import router as catalog_v1_router
+from app.interfaces.http.governance_router import router as governance_v1_router
 from config import settings
 from database import get_connection
 from routers.accessibility import router as accessibility_router
@@ -32,7 +34,11 @@ from routers.tiles import LAYER_FUNCTIONS, router as tiles_router
 
 v1_router = APIRouter(prefix="/api/v1")
 
-# Sub-routers versionados (compatibilidade progressiva com frontend)
+# Sub-routers nativos v2.0 (Catálogo, Ingestão & Linhagem)
+v1_router.include_router(catalog_v1_router)
+v1_router.include_router(governance_v1_router)
+
+# Sub-routers geoespaciais versionados (compatibilidade progressiva com frontend)
 v1_router.include_router(tiles_router, prefix="/geo")
 v1_router.include_router(features_router, prefix="/geo")
 v1_router.include_router(accessibility_router, prefix="/geo")
@@ -101,22 +107,6 @@ async def v1_info() -> dict:
             "indicators": len(indicators),
             "ai_tools": len(ai_tools),
         },
-        "correlation_id": get_correlation_id(),
-    }
-
-
-@v1_router.get(
-    "/datasets",
-    tags=["datasets"],
-    summary="Listar contratos de datasets (v1)",
-    response_class=ORJSONResponse,
-)
-async def v1_list_datasets() -> dict:
-    contracts_dir = resolve_contracts_dir(settings.contracts_dir)
-    datasets = load_dataset_contracts(contracts_dir)
-    return {
-        "count": len(datasets),
-        "datasets": datasets,
         "correlation_id": get_correlation_id(),
     }
 

@@ -48,7 +48,10 @@ app = FastAPI(
     redoc_url="/redoc",
     openapi_tags=[
         {"name": "system", "description": "Saúde, versão e diagnóstico da plataforma"},
-        {"name": "datasets", "description": "Catálogo e contratos de datasets (v1)"},
+        {"name": "sources", "description": "Catálogo de fontes institucionais (v1)"},
+        {"name": "datasets", "description": "Catálogo, versões e contratos de datasets (v1)"},
+        {"name": "ingestion", "description": "Execuções e monitoramento de pipelines (v1)"},
+        {"name": "lineage", "description": "Proveniência e qualidade em 3 níveis (v1)"},
         {"name": "indicators", "description": "Catálogo formal de indicadores territoriais (v1)"},
         {"name": "ai", "description": "Atlas Intelligence — ferramentas e conversas"},
         {"name": "tiles", "description": "Mosaicos Vetoriais (MVT) para MapLibre GL"},
