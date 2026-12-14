@@ -27,7 +27,7 @@ _MT_STATE_CODE = pipeline_config.TERRITORY_STATE
 
 class DATASUSCNESConnector(BaseConnector):
     """
-    Conector para o CNES/DATASUS utilizando pysus.
+    Conector parametrizável por UF e competência para o CNES/DATASUS utilizando pysus.
     """
 
     SOURCE_ID = "datasus_cnes_estab"
@@ -35,47 +35,62 @@ class DATASUSCNESConnector(BaseConnector):
     def __init__(
         self,
         competencia: date | None = None,
+        state_code: str | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(source_id=self.SOURCE_ID, **kwargs)
-        if competencia is None:
-            self.competencia = date(2024, 1, 1)
-        else:
+        self.state_code = (state_code or _MT_STATE_CODE).strip().upper()
+        if competencia is not None:
             self.competencia = competencia
+        else:
+            env_comp = os.getenv("DATASUS_CNES_COMPETENCIA", "").strip()
+            if env_comp and "-" in env_comp:
+                year_s, month_s = env_comp.split("-", 1)
+                self.competencia = date(int(year_s), int(month_s), 1)
+            else:
+                self.competencia = date(2024, 1, 1)
 
     def get_download_url(self, **kwargs: Any) -> str:
         comp = kwargs.get("competencia", self.competencia)
+        st = str(kwargs.get("state_code", self.state_code)).upper()
         aamm = comp.strftime("%y%m")
-        return f"ftp://ftp.datasus.gov.br/dissemin/publicos/CNES/200508_/Dados/ST/ST{_MT_STATE_CODE}{aamm}.dbc"
+        return f"ftp://ftp.datasus.gov.br/dissemin/publicos/CNES/200508_/Dados/ST/ST{st}{aamm}.dbc"
 
     def get_local_filename(self, url: str, **kwargs: Any) -> str:
         comp = kwargs.get("competencia", self.competencia)
+        st = str(kwargs.get("state_code", self.state_code)).lower()
         aamm = comp.strftime("%y%m")
-        return f"cnes_mt_{aamm}.parquet"
+        return f"cnes_{st}_{aamm}.parquet"
 
     def validate_raw_file(self, local_path: Path) -> bool:
         return local_path.exists() and local_path.stat().st_size > 10_000
 
     def ingest(self, **kwargs: Any) -> tuple[Path, IngestionManifest]:
         """
-        Ingestão CNES via PySUS, gravando diretamente Parquet padronizado no Bronze.
+        Ingestão CNES via PySUS parametrizada por UF/competência, gravando no Bronze.
         """
         self.bronze_path.mkdir(parents=True, exist_ok=True)
         local_path = self.bronze_path / self.get_local_filename("")
 
         if not local_path.exists():
-            logger.info(f"[{self.source_id}] Baixando CNES/MT via PySUS ({self.competencia.year}/{self.competencia.month:02d})...")
+            logger.info(
+                f"[{self.source_id}] Baixando CNES/{self.state_code} via PySUS "
+                f"({self.competencia.year}/{self.competencia.month:02d})..."
+            )
             import pysus
             if hasattr(pysus, "cnes"):
-                df = pysus.cnes(_MT_STATE_CODE, self.competencia.year, self.competencia.month, group="ST", as_dataframe=True)
+                df = pysus.cnes(self.state_code, self.competencia.year, self.competencia.month, group="ST", as_dataframe=True)
             elif hasattr(pysus, "ftp") and hasattr(pysus.ftp, "cnes"):
-                df = pysus.ftp.cnes(_MT_STATE_CODE, self.competencia.year, self.competencia.month, group="ST", as_dataframe=True)
+                df = pysus.ftp.cnes(self.state_code, self.competencia.year, self.competencia.month, group="ST", as_dataframe=True)
             else:
                 from pysus.online_data.CNES import download
-                df = download(state=_MT_STATE_CODE, year=self.competencia.year, month=self.competencia.month, group="ST")
+                df = download(state=self.state_code, year=self.competencia.year, month=self.competencia.month, group="ST")
 
             if df is None or df.empty:
-                raise ValueError(f"PySUS retornou vazio para CNES/MT {self.competencia.year}/{self.competencia.month:02d}")
+                raise ValueError(
+                    f"PySUS retornou vazio para CNES/{self.state_code} "
+                    f"{self.competencia.year}/{self.competencia.month:02d}"
+                )
 
             logger.info(f"[{self.source_id}] {len(df):,} estabelecimentos obtidos")
             df.to_parquet(local_path, index=False, engine="pyarrow", compression="snappy")

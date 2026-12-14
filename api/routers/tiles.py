@@ -138,27 +138,55 @@ def _cache_headers(max_age: int = 3600) -> dict[str, str]:
 @router.get(
     "/{layer}/metadata",
     summary="Metadados da camada de tiles",
-    description="Retorna metadados TileJSON para configuração do MapLibre GL.",
+    description="Retorna metadados TileJSON para configuração do MapLibre GL com bounds dinâmicos.",
 )
 async def get_layer_metadata(layer: str) -> dict:
-    """TileJSON 3.0 para configuração automática do MapLibre."""
+    """TileJSON 3.0 com extensão espacial derivada dinamicamente do PostGIS (fallback seguro)."""
     if layer not in LAYER_FUNCTIONS:
         raise HTTPException(status_code=404, detail=f"Camada '{layer}' não encontrada")
 
     _, zoom_min = LAYER_FUNCTIONS[layer]
+    bounds = [-62.0, -20.0, -49.5, -6.5]
+    center = [-55.9, -12.6, zoom_min + 2]
+
+    try:
+        async with get_connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT ST_XMin(ext) AS xmin, ST_YMin(ext) AS ymin,
+                       ST_XMax(ext) AS xmax, ST_YMax(ext) AS ymax
+                FROM (SELECT ST_Extent(geom) AS ext FROM atlas.municipios_mt) t
+                WHERE ext IS NOT NULL
+                """
+            )
+            if row and row["xmin"] is not None:
+                xmin, ymin, xmax, ymax = (
+                    round(float(row["xmin"]), 4),
+                    round(float(row["ymin"]), 4),
+                    round(float(row["xmax"]), 4),
+                    round(float(row["ymax"]), 4),
+                )
+                bounds = [xmin, ymin, xmax, ymax]
+                center = [
+                    round((xmin + xmax) / 2.0, 4),
+                    round((ymin + ymax) / 2.0, 4),
+                    zoom_min + 2,
+                ]
+    except Exception:
+        pass
 
     return {
         "tilejson": "3.0.0",
         "name": f"RootL Atlas — {layer}",
         "description": f"Camada {layer} do RootL Atlas ({settings.territory_state})",
-        "version": "1.0.0",
-        "attribution": "RootL Atlas | IBGE | INEP | OpenStreetMap contributors",
+        "version": settings.api_version,
+        "attribution": "RootL Atlas | IBGE | INEP | DATASUS | © OpenStreetMap contributors (ODbL 1.0)",
         "scheme": "xyz",
         "tiles": [f"/tiles/{layer}/{{z}}/{{x}}/{{y}}"],
         "minzoom": zoom_min,
         "maxzoom": 18,
-        "bounds": [-62.0, -20.0, -49.5, -6.5],  # Mato Grosso
-        "center": [-55.9, -12.6, zoom_min + 2],
+        "bounds": bounds,
+        "center": center,
         "vector_layers": [
             {
                 "id": layer,

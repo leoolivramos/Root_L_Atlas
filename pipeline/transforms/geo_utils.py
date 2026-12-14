@@ -58,13 +58,33 @@ MT_BBOX = {
     "lon_max": -49.5,
 }
 
-# Bounding box do Brasil (para validações gerais)
+# Bounding box do Brasil (para validações gerais e expansão nacional)
 BR_BBOX = {
     "lat_min": -34.0,
     "lat_max": 6.0,
     "lon_min": -74.0,
     "lon_max": -28.0,
 }
+
+# Bounding boxes estaduais de referência (fallback automático para BR_BBOX)
+STATE_BBOXES: dict[str, dict[str, float]] = {
+    "MT": MT_BBOX,
+    "MS": {"lat_min": -24.2, "lat_max": -17.0, "lon_min": -58.3, "lon_max": -50.8},
+    "GO": {"lat_min": -19.6, "lat_max": -12.3, "lon_min": -53.4, "lon_max": -45.8},
+    "DF": {"lat_min": -16.1, "lat_max": -15.4, "lon_min": -48.3, "lon_max": -47.2},
+    "SP": {"lat_min": -25.4, "lat_max": -19.7, "lon_min": -53.2, "lon_max": -44.1},
+    "MG": {"lat_min": -23.0, "lat_max": -14.1, "lon_min": -51.1, "lon_max": -39.8},
+    "PA": {"lat_min": -9.9, "lat_max": 2.7, "lon_min": -58.9, "lon_max": -46.0},
+    "AM": {"lat_min": -9.9, "lat_max": 2.3, "lon_min": -73.9, "lon_max": -56.0},
+    "RO": {"lat_min": -13.7, "lat_max": -7.9, "lon_min": -66.9, "lon_max": -59.7},
+}
+
+
+def get_territory_bbox(state_abbr: str | None = None) -> dict[str, float]:
+    """Retorna bounding box da UF informada (ou `BR_BBOX` para expansão nacional)."""
+    if not state_abbr:
+        return BR_BBOX
+    return STATE_BBOXES.get(state_abbr.strip().upper(), BR_BBOX)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
