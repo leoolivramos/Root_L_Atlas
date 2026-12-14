@@ -22,9 +22,11 @@ from app.infrastructure.contracts_loader import (
     resolve_contracts_dir,
 )
 from app.infrastructure.observability import get_correlation_id
+from app.interfaces.http.analytics_router import router as analytics_v1_router
 from app.interfaces.http.catalog_router import router as catalog_v1_router
 from app.interfaces.http.geo_router import router as geo_v1_router
 from app.interfaces.http.governance_router import router as governance_v1_router
+from app.interfaces.http.indicators_router import router as indicators_v1_router
 from app.interfaces.http.territories_router import router as territories_v1_router
 from config import settings
 from database import get_connection
@@ -36,9 +38,11 @@ from routers.tiles import LAYER_FUNCTIONS, router as tiles_router
 
 v1_router = APIRouter(prefix="/api/v1")
 
-# Sub-routers nativos v2.0 (Catálogo, Ingestão, Linhagem, Territórios e Geo)
+# Sub-routers nativos v2.0 (Catálogo, Ingestão, Linhagem, Territórios, Indicadores, Analytics e Geo)
 v1_router.include_router(catalog_v1_router)
 v1_router.include_router(governance_v1_router)
+v1_router.include_router(indicators_v1_router)
+v1_router.include_router(analytics_v1_router)
 # search_router ANTES de territories_v1_router para que /territories/search não colida com /{territory_id}
 v1_router.include_router(search_router, prefix="/territories")
 v1_router.include_router(territories_v1_router)
@@ -112,22 +116,6 @@ async def v1_info() -> dict:
             "indicators": len(indicators),
             "ai_tools": len(ai_tools),
         },
-        "correlation_id": get_correlation_id(),
-    }
-
-
-@v1_router.get(
-    "/indicators",
-    tags=["indicators"],
-    summary="Listar catálogo formal de indicadores (v1)",
-    response_class=ORJSONResponse,
-)
-async def v1_list_indicators() -> dict:
-    contracts_dir = resolve_contracts_dir(settings.contracts_dir)
-    indicators = load_indicator_contracts(contracts_dir)
-    return {
-        "count": len(indicators),
-        "indicators": indicators,
         "correlation_id": get_correlation_id(),
     }
 
