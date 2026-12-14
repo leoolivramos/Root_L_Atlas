@@ -22,6 +22,7 @@ from app.infrastructure.contracts_loader import (
     resolve_contracts_dir,
 )
 from app.infrastructure.observability import get_correlation_id
+from app.interfaces.http.ai_router import router as ai_v1_router
 from app.interfaces.http.analytics_router import router as analytics_v1_router
 from app.interfaces.http.catalog_router import router as catalog_v1_router
 from app.interfaces.http.geo_router import router as geo_v1_router
@@ -38,11 +39,12 @@ from routers.tiles import LAYER_FUNCTIONS, router as tiles_router
 
 v1_router = APIRouter(prefix="/api/v1")
 
-# Sub-routers nativos v2.0 (Catálogo, Ingestão, Linhagem, Territórios, Indicadores, Analytics e Geo)
+# Sub-routers nativos v2.0 (Catálogo, Ingestão, Linhagem, Territórios, Indicadores, Analytics, IA e Geo)
 v1_router.include_router(catalog_v1_router)
 v1_router.include_router(governance_v1_router)
 v1_router.include_router(indicators_v1_router)
 v1_router.include_router(analytics_v1_router)
+v1_router.include_router(ai_v1_router)
 # search_router ANTES de territories_v1_router para que /territories/search não colida com /{territory_id}
 v1_router.include_router(search_router, prefix="/territories")
 v1_router.include_router(territories_v1_router)
@@ -116,21 +118,5 @@ async def v1_info() -> dict:
             "indicators": len(indicators),
             "ai_tools": len(ai_tools),
         },
-        "correlation_id": get_correlation_id(),
-    }
-
-
-@v1_router.get(
-    "/ai/tools",
-    tags=["ai"],
-    summary="Listar catálogo de ferramentas controladas da IA (read-only)",
-    response_class=ORJSONResponse,
-)
-async def v1_list_ai_tools() -> dict:
-    contracts_dir = resolve_contracts_dir(settings.contracts_dir)
-    tools = load_ai_tool_contracts(contracts_dir)
-    return {
-        "count": len(tools),
-        "tools": tools,
         "correlation_id": get_correlation_id(),
     }
