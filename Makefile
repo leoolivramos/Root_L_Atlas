@@ -104,6 +104,9 @@ pipeline-run-no-ingest: ## Executa sem download (usa Bronze existente)
 catalog-sync: ## Sincroniza contratos YAML em contracts/datasets para atlas_meta
 	docker compose run --rm pipeline python flows/main_pipeline.py sync-catalog
 
+indicators-compute: ## Calcula indicadores Gold via DuckDB e persiste em atlas.indicator_values
+	docker compose run --rm pipeline python flows/main_pipeline.py compute-indicators
+
 # ─── Testes ──────────────────────────────────────────────────────────────────
 
 test-pipeline: ## Executa testes do pipeline

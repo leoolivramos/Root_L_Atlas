@@ -1392,6 +1392,34 @@ def run_single_dataset(
     logger.success(f"Execução governada concluída: {result}")
 
 
+@app.command(name="compute-indicators")
+def run_compute_indicators(
+    ano_censo: int = typer.Option(2024, help="Ano de referência do Censo Escolar INEP"),
+) -> None:
+    """Sincroniza o catálogo de indicadores e calcula valores Gold via DuckDB (ADR-001)."""
+    from analytics.duckdb_engine import (
+        DuckDBAnalyticsEngine,
+        persist_indicator_values,
+        sync_indicators_to_db,
+    )
+
+    sync_indicators_to_db(database_url=DATABASE_URL)
+    engine = DuckDBAnalyticsEngine(gold_base_path=GOLD)
+    mun_pq = GOLD / "territorio" / "municipios_mt.parquet"
+    if not mun_pq.exists():
+        raise FileNotFoundError(f"Arquivo Gold municipal não encontrado: {mun_pq}")
+
+    records = engine.compute_mvp_indicators(
+        municipios_parquet=mun_pq,
+        escolas_parquet=GOLD / "infraestrutura_educacional" / "escolas.parquet",
+        saude_parquet=GOLD / "saude" / "estabelecimentos_saude.parquet",
+        road_metrics_parquet=GOLD / "infraestrutura" / "metricas_viarias_municipais.parquet",
+        edu_period=str(ano_censo),
+    )
+    n = persist_indicator_values(records, database_url=DATABASE_URL)
+    logger.success(f"Indicadores computados e persistidos: {n:,}")
+
+
 @app.command(name="ibge-downloads")
 def run_ibge_downloads(
     skip_ingest: bool = typer.Option(False, help="Pular download Bronze"),
@@ -1403,7 +1431,15 @@ def run_ibge_downloads(
 
 
 if __name__ == "__main__":
-    known_cmds = {"run", "ibge-downloads", "sync-catalog", "run-dataset", "--help", "-h"}
+    known_cmds = {
+        "run",
+        "ibge-downloads",
+        "sync-catalog",
+        "run-dataset",
+        "compute-indicators",
+        "--help",
+        "-h",
+    }
     if len(sys.argv) > 1 and sys.argv[1] not in known_cmds:
         sys.argv.insert(1, "run")
     elif len(sys.argv) == 1:
