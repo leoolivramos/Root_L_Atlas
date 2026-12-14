@@ -12,7 +12,7 @@ Expõe:
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import ORJSONResponse
 
 from app.infrastructure.contracts_loader import (
@@ -21,6 +21,7 @@ from app.infrastructure.contracts_loader import (
     load_indicator_contracts,
     resolve_contracts_dir,
 )
+from app.infrastructure.metrics import metrics_registry
 from app.infrastructure.observability import get_correlation_id
 from app.interfaces.http.ai_router import router as ai_v1_router
 from app.interfaces.http.analytics_router import router as analytics_v1_router
@@ -120,3 +121,15 @@ async def v1_info() -> dict:
         },
         "correlation_id": get_correlation_id(),
     }
+
+
+@v1_router.get(
+    "/system/metrics",
+    tags=["system"],
+    summary="Métricas Prometheus (OpenMetrics / text 0.0.4)",
+)
+async def v1_metrics() -> Response:
+    return Response(
+        content=metrics_registry.render_prometheus(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )

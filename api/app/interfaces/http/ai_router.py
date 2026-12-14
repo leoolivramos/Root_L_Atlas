@@ -29,8 +29,10 @@ from app.infrastructure.contracts_loader import (
     resolve_contracts_dir,
 )
 from app.infrastructure.intelligence.doc_rag import DocumentKnowledgeBase
+from app.infrastructure.metrics import metrics_registry
 from app.infrastructure.observability import get_correlation_id
 from app.infrastructure.openai.responses_client import OpenAIResponsesClient
+from app.infrastructure.security import Role, require_role
 from config import settings
 from database import get_connection
 
@@ -250,8 +252,15 @@ async def post_conversation_message(
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except Exception as exc:
+        metrics_registry.observe_ai("error", 0, 0.0)
         logger.error(f"[AtlasIntelligence] Falha na execução (cid={cid}): {exc}")
         raise HTTPException(status_code=502, detail=f"Erro ao processar resposta da IA: {exc}")
+
+    metrics_registry.observe_ai(
+        outcome.status,
+        outcome.input_tokens + outcome.output_tokens,
+        outcome.estimated_cost_usd,
+    )
 
     # Persiste resposta do assistente e métricas de uso/custo
     if db_available:
@@ -359,7 +368,10 @@ async def submit_ai_feedback(
     summary="Estatísticas de consumo de tokens, custo estimado e latência da IA",
     response_class=ORJSONResponse,
 )
-async def get_ai_usage(days: int = Query(30, ge=1, le=365)) -> dict[str, Any]:
+async def get_ai_usage(
+    days: int = Query(30, ge=1, le=365),
+    _role: Role = require_role(Role.OPERATOR),
+) -> dict[str, Any]:
     summary: dict[str, Any] = {
         "total_requests": 0,
         "total_input_tokens": 0,

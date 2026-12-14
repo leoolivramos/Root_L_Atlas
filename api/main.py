@@ -10,11 +10,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse
 from loguru import logger
 
+from app.infrastructure.metrics import PrometheusMetricsMiddleware, metrics_registry
 from app.infrastructure.observability import (
     CORRELATION_ID_HEADER,
     CorrelationIdMiddleware,
     configure_logging,
 )
+from app.infrastructure.security import RateLimitMiddleware
 from app.interfaces.http.v1_router import v1_router
 from config import settings
 from database import close_db, init_db
@@ -67,8 +69,16 @@ app = FastAPI(
     ],
 )
 
-# Middleware de correlação (ADR-006)
+# Middlewares de observabilidade, segurança e correlação (ADR-006 / EP-15 / EP-16)
 app.add_middleware(CorrelationIdMiddleware)
+app.add_middleware(
+    RateLimitMiddleware,
+    default_rpm=settings.rate_limit_per_minute,
+    ai_rpm=settings.ai_rate_limit_per_minute,
+    enabled=settings.rate_limit_enabled,
+)
+if settings.prometheus_enabled:
+    app.add_middleware(PrometheusMetricsMiddleware)
 
 # CORS (habilita GET/POST/OPTIONS para /api/v1 analytics, geo e IA)
 app.add_middleware(
@@ -111,6 +121,16 @@ async def health_check() -> dict:
             "database": "error",
             "detail": str(e),
         }
+
+
+@app.get("/metrics", tags=["system"], summary="Métricas Prometheus", include_in_schema=False)
+async def prometheus_metrics_root():
+    from fastapi import Response
+
+    return Response(
+        content=metrics_registry.render_prometheus(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 @app.get("/", tags=["saúde"], summary="Root")

@@ -81,8 +81,15 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4.1-mini"
     openai_max_tokens_per_request: int = 2000
 
-    # Observabilidade
+    # Observabilidade & Segurança (EP-15 / EP-16)
     prometheus_enabled: bool = True
+    rate_limit_enabled: bool = True
+    rate_limit_per_minute: int = 240
+    ai_rate_limit_per_minute: int = 30
+    api_auth_enabled: bool = False
+    api_admin_key: str = ""
+    api_operator_key: str = ""
+    api_analyst_key: str = ""
 
     # Limites de segurança
     max_features_geojson: int = 500   # Máximo de feições em resposta GeoJSON
