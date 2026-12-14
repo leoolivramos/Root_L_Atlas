@@ -159,12 +159,18 @@ Abra http://localhost:5173 no navegador.
 ## Comandos Úteis
 
 ```bash
-make help           # Lista todos os comandos
-make db-stats       # Contagem de registros nas tabelas
-make test-all       # Executa todos os testes
-make logs-api       # Logs da API em tempo real
-make clean          # Para containers (preserva dados)
-make reset          # Para e apaga TODOS os volumes
+make help               # Lista todos os comandos
+make up                 # Sobe stack principal (PostGIS, MinIO, Prefect 3, API, Frontend)
+make up-monitoring      # Sobe stack completa com Prometheus (9090) e Grafana (3001)
+make db-upgrade         # Aplica migrações Alembic (atlas + atlas_meta)
+make catalog-sync       # Sincroniza contratos em contracts/datasets para atlas_meta
+make indicators-compute # Calcula indicadores Gold via DuckDB para atlas.indicator_values
+make backup             # Executa backup verificado por SHA-256 (PostgreSQL + manifestos)
+make db-stats           # Contagem de registros nas tabelas
+make test-all           # Executa todos os testes
+make logs-api           # Logs da API em tempo real
+make clean              # Para containers (preserva dados)
+make reset              # Para e apaga TODOS os volumes
 ```
 
 ---
@@ -184,17 +190,15 @@ Consulte também a [Auditoria Técnica v2.0](docs/architecture/auditoria-tecnica
 
 ---
 
-## Escopo MVP (Fase 1)
+## Escopo MVP v2.0 (Entregue nas Sprints 1–6)
 
-✅ IBGE Setores Censitários 2022 — Mato Grosso  
-✅ INEP Censo Escolar 2024 — MT  
-✅ Pipeline Bronze → Silver → Gold  
-✅ Acessibilidade euclidiana escola ↔ setor  
-✅ API MVT + GeoJSON + Acessibilidade  
-✅ Frontend MapLibre GL com filtros data-driven  
+✅ **Data Foundation:** Contratos versionados (`contracts/`), Lakehouse 3 camadas no MinIO (`Bronze/Silver/Gold/Quarantine`), Pandera em runtime + relatórios de qualidade, rastreamento `atlas_meta.*` com Alembic.  
+✅ **Atlas Core & Geo:** Dimensão hierárquica nacional (`atlas.territories`), resolução explícita de entidades (`EntityResolver`), acessibilidade à saúde (CNES), métricas viárias OSM (ODbL 1.0) e view materializada municipal otimizando MVT.  
+✅ **Atlas Analytics:** Motor DuckDB computando os 8 indicadores formais do MVP (`NULL != 0`), séries históricas, comparação municipal, cruzamentos exploratórios e exportação aberta (`JSON/CSV/Markdown`).  
+✅ **Atlas Intelligence:** OpenAI Responses API no backend, Tool Registry das 14 ferramentas read-only, RAG documental (contratos + ADRs), guardrails de segurança, `EvidenceValidator` e benchmark de avaliação.  
+✅ **Atlas Explorer & Operação:** Interface modular de 6 áreas (Visão Geral, Mapa 2D/3D, Explorador de Dados, Analytics Studio, Atlas Intelligence, Governança), Prometheus + Grafana, Rate Limiting, RBAC e scripts de Backup/Restore (`docs/operations/backup-and-recovery.md`).  
 
-🔲 **Fase 2:** DATASUS CNES saúde, OSM rede viária, acessibilidade por tempo de viagem (OSRM)  
-🔲 **Fase 3:** MapBiomas cobertura do solo, ANA corpos d'água, expansão nacional
+🔲 **Fase 7 (Expansão Pós-MVP):** SICONFI (finanças públicas), ingestão real SINESP/MapBiomas/ANA/SINISA, roteamento OSRM/Valhalla, expansão nacional multi-UF e tecnologias condicionais (Iceberg/Kafka/Spark) mediante necessidade mensurável.
 
 ---
 
