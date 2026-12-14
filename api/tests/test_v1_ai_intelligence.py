@@ -36,7 +36,15 @@ from app.infrastructure.openai.responses_client import (
 )
 from tests.ai_eval.evaluator import load_benchmark_cases, score_case
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+def _resolve_repo_root() -> Path:
+    resolved = Path(__file__).resolve()
+    for candidate in (resolved.parents[1], resolved.parents[2]):
+        if (candidate / "contracts").exists() and (candidate / "docs").exists():
+            return candidate
+    return resolved.parents[2]
+
+
+REPO_ROOT = _resolve_repo_root()
 
 
 def test_security_guardrails_cost_and_evidence_validator() -> None:

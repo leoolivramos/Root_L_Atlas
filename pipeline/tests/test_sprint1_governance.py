@@ -15,8 +15,15 @@ from connectors.mapbiomas_connector import MapBiomasConnector
 from connectors.sinesp_connector import SINESPConnector
 from loaders.postgis_loader import validate_sql_identifier
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-CONTRACTS_DIR = REPO_ROOT / "contracts"
+def _resolve_contracts_dir() -> Path:
+    resolved = Path(__file__).resolve()
+    for candidate in (resolved.parents[1] / "contracts", resolved.parents[2] / "contracts"):
+        if candidate.exists():
+            return candidate
+    return resolved.parents[2] / "contracts"
+
+
+CONTRACTS_DIR = _resolve_contracts_dir()
 
 
 class _DummyConnector(BaseConnector):
