@@ -101,6 +101,9 @@ pipeline-run: ## Executa o pipeline completo (download + transformações + carg
 pipeline-run-no-ingest: ## Executa sem download (usa Bronze existente)
 	docker compose run --rm pipeline python flows/main_pipeline.py run --skip-ingest
 
+catalog-sync: ## Sincroniza contratos YAML em contracts/datasets para atlas_meta
+	docker compose run --rm pipeline python flows/main_pipeline.py sync-catalog
+
 # ─── Testes ──────────────────────────────────────────────────────────────────
 
 test-pipeline: ## Executa testes do pipeline

@@ -332,3 +332,46 @@ class BaseConnector(ABC):
             f"Arquivo: {local_path} | {local_path.stat().st_size:,} bytes"
         )
         return local_path, manifest
+
+    # ─────────────────────────────────────────────────────────
+    # Interface unificada DataConnector v2.0 (EP-03 / ADR-006)
+    # ─────────────────────────────────────────────────────────
+
+    def discover(self, config: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Descobre URL e nome de arquivo alvo para uma configuração de extração."""
+        params = config or {}
+        url = self.get_download_url(**params)
+        filename = self.get_local_filename(url, **params)
+        return {
+            "source_id": self.source_id,
+            "url": url,
+            "filename": filename,
+            "verify_ssl": self.verify_ssl,
+        }
+
+    def extract(
+        self,
+        dataset: str | None = None,
+        context: dict[str, Any] | None = None,
+    ) -> tuple[Path, IngestionManifest]:
+        """Executa extração padronizada delegando ao fluxo `ingest`."""
+        return self.ingest(**(context or {}))
+
+    def validate_source(self, local_path: Path) -> bool:
+        """Valida o arquivo bruto recém-extraído da fonte."""
+        return self.validate_raw_file(local_path)
+
+    def get_metadata(self, dataset: str | None = None) -> dict[str, Any]:
+        """Retorna metadados operacionais do conector."""
+        return {
+            "source_id": self.source_id,
+            "dataset": dataset or self.source_id,
+            "connector_class": self.__class__.__name__,
+            "verify_ssl": self.verify_ssl,
+            "is_synthetic": bool(getattr(self, "IS_SYNTHETIC", False)),
+            "bronze_path": str(self.bronze_path),
+        }
+
+
+# Alias semântico para a interface v2.0 documentada no Escopo Mestre
+DataConnector = BaseConnector

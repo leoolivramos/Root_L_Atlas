@@ -43,18 +43,30 @@ _DEFAULT_TIMEOUT = 120
 _MT_UF_CODE = pipeline_config.TERRITORY_STATE_IBGE_CODE  # "51"
 
 
-def _make_ssl_context() -> ssl.SSLContext:
+def _make_ssl_context(verify_ssl: bool | None = None) -> ssl.SSLContext:
+    should_verify = (
+        verify_ssl if verify_ssl is not None else pipeline_config.PIPELINE_VERIFY_SSL
+    )
     ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    try:
-        ctx.set_ciphers("DEFAULT@SECLEVEL=1")
-    except Exception:
-        pass
+    if not should_verify:
+        logger.warning(
+            "[IBGE Downloads] Verificação TLS/SSL desabilitada explicitamente (PIPELINE_VERIFY_SSL=false)."
+        )
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        try:
+            ctx.set_ciphers("DEFAULT@SECLEVEL=1")
+        except Exception:
+            pass
     return ctx
 
 
-def _download_stream_resilient(url: str, dest_path: Path, timeout: int = _DEFAULT_TIMEOUT) -> int:
+def _download_stream_resilient(
+    url: str,
+    dest_path: Path,
+    timeout: int = _DEFAULT_TIMEOUT,
+    verify_ssl: bool | None = None,
+) -> int:
     """Download de arquivo via urllib com stream de chunks para poupar memória."""
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(
@@ -67,7 +79,7 @@ def _download_stream_resilient(url: str, dest_path: Path, timeout: int = _DEFAUL
             )
         },
     )
-    ctx = _make_ssl_context()
+    ctx = _make_ssl_context(verify_ssl=verify_ssl)
     total_bytes = 0
     with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
         with open(dest_path, "wb") as f:
@@ -77,7 +89,18 @@ def _download_stream_resilient(url: str, dest_path: Path, timeout: int = _DEFAUL
     return total_bytes
 
 
-class IBGEFavelasConnector(BaseConnector):
+class _IBGEDownloadsBase(BaseConnector):
+    """Base comum dos conectores IBGE Downloads expondo `ingest()` padronizado (EP-03)."""
+
+    def extract_sync(self, force: bool = False) -> IngestionManifest:
+        raise NotImplementedError
+
+    def ingest(self, force: bool = False, **kwargs: Any) -> tuple[Path, IngestionManifest]:
+        manifest = self.extract_sync(force=force)
+        return Path(manifest.local_path), manifest
+
+
+class IBGEFavelasConnector(_IBGEDownloadsBase):
     """
     Conector para polígonos de Favelas e Comunidades Urbanas (Censo 2022).
     Origem: ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Favelas_e_comunidades_urbanas_Resultados_do_universo/arquivos_vetoriais/
@@ -131,7 +154,7 @@ class IBGEFavelasConnector(BaseConnector):
         return Path(manifest.local_path), manifest
 
 
-class IBGEQuilombolasConnector(BaseConnector):
+class IBGEQuilombolasConnector(_IBGEDownloadsBase):
     """
     Conector para polígonos de Territórios Quilombolas Delimitados (Censo 2022).
     Origem: ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Quilombolas_Primeiros_resultados_do_universo/Arquivos_geoespaciais_vetoriais_2a_apuracao_20231222/
@@ -185,7 +208,7 @@ class IBGEQuilombolasConnector(BaseConnector):
         return Path(manifest.local_path), manifest
 
 
-class IBGELocalidadesConnector(BaseConnector):
+class IBGELocalidadesConnector(_IBGEDownloadsBase):
     """
     Conector para Localidades do Brasil (Sedes Municipais, Distritos, Vilas, Povoados e Aldeias 2022).
     Origem: geoftp.ibge.gov.br/organizacao_do_territorio/estrutura_territorial/localidades/Localidades_do_Brasil/2022/
@@ -239,7 +262,7 @@ class IBGELocalidadesConnector(BaseConnector):
         return Path(manifest.local_path), manifest
 
 
-class IBGERendimentoConnector(BaseConnector):
+class IBGERendimentoConnector(_IBGEDownloadsBase):
     """
     Conector para Agregados por Setores e Municípios de Rendimento do Responsável (Censo 2022).
     Origem: ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios_Rendimento_do_Responsavel/
@@ -293,7 +316,7 @@ class IBGERendimentoConnector(BaseConnector):
         return Path(manifest.local_path), manifest
 
 
-class IBGEAgropecuariaConnector(BaseConnector):
+class IBGEAgropecuariaConnector(_IBGEDownloadsBase):
     """
     Conector para Produção Agrícola Municipal (PAM - Lavouras) e Pesquisa da Pecuária Municipal (PPM).
     Origem: API SIDRA / Estatísticas Agropecuárias IBGE

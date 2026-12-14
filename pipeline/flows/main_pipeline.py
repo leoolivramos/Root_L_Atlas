@@ -1295,6 +1295,103 @@ def ibge_downloads_flow(skip_ingest: bool = False, dry_run: bool = False) -> dic
     }
 
 
+@app.command(name="sync-catalog")
+def run_sync_catalog() -> None:
+    """Sincroniza contratos em `contracts/datasets/` para `atlas_meta.sources` e `atlas_meta.datasets`."""
+    from governance.catalog_sync import sync_catalog_to_db
+
+    res = sync_catalog_to_db(database_url=DATABASE_URL)
+    logger.success(f"Catálogo sincronizado: {res}")
+
+
+@app.command(name="run-dataset")
+def run_single_dataset(
+    dataset: str = typer.Option(
+        ...,
+        help="ID do dataset MVP: ibge_censo_2022_territorio | inep_censo_escolar | datasus_cnes | osm_malha_viaria",
+    ),
+    ano_censo: int = typer.Option(2024, help="Ano de referência (INEP)"),
+    skip_ingest: bool = typer.Option(False, help="Reutilizar arquivo Bronze local existente"),
+) -> None:
+    """Executa um único dataset MVP com governança completa (Lakehouse 3 camadas + Pandera + atlas_meta)."""
+    from governance.dataset_runner import run_governed_dataset_pipeline
+
+    if dataset == "ibge_censo_2022_territorio":
+        from schemas.setores_schema import SETORES_SILVER_SCHEMA
+
+        result = run_governed_dataset_pipeline(
+            dataset_id=dataset,
+            source="ibge",
+            domain="territory_demography",
+            entity="setores_censitarios",
+            reference_period="2022",
+            source_version="censo_2022",
+            ingest_fn=(lambda: next(BRONZE.glob("**/*setores*.*"))) if skip_ingest else task_ingest_ibge,
+            silver_fn=task_ibge_to_silver,
+            gold_fn=task_setores_to_gold,
+            load_fn=task_load_setores,
+            silver_schema=SETORES_SILVER_SCHEMA,
+            pk_columns=["cd_setor"],
+        )
+    elif dataset == "inep_censo_escolar":
+        from schemas.escolas_schema import ESCOLAS_GOLD_SCHEMA
+
+        setores_gold = GOLD / "territorio" / "setores_censitarios.parquet"
+        result = run_governed_dataset_pipeline(
+            dataset_id=dataset,
+            source="inep",
+            domain="education",
+            entity="escolas",
+            reference_period=str(ano_censo),
+            source_version=f"censo_escolar_{ano_censo}",
+            ingest_fn=(lambda: next(BRONZE.glob("**/microdados_*.zip")))
+            if skip_ingest
+            else (lambda: task_ingest_inep(year=ano_censo)),
+            silver_fn=task_inep_to_silver,
+            gold_fn=lambda sp: task_escolas_to_gold(sp, setores_gold),
+            load_fn=task_load_escolas,
+            gold_schema=ESCOLAS_GOLD_SCHEMA,
+            pk_columns=["co_entidade"],
+        )
+    elif dataset == "datasus_cnes":
+        setores_silver = SILVER / "setores_censitarios" / "setores_censitarios_silver.parquet"
+        setores_gold = GOLD / "territorio" / "setores_censitarios.parquet"
+        result = run_governed_dataset_pipeline(
+            dataset_id=dataset,
+            source="datasus",
+            domain="health",
+            entity="estabelecimentos_saude",
+            reference_period="2024-01",
+            source_version="cnes_2024_01",
+            ingest_fn=(lambda: next(BRONZE.glob("**/cnes_mt_*.parquet"))) if skip_ingest else task_ingest_cnes,
+            silver_fn=lambda bp: task_cnes_to_silver(bp, setores_silver=setores_silver if setores_silver.exists() else None),
+            gold_fn=lambda sp: task_cnes_to_gold(sp, setores_gold=setores_gold),
+            load_fn=task_load_cnes,
+            pk_columns=["co_cnes"],
+        )
+    elif dataset == "osm_malha_viaria":
+        result = run_governed_dataset_pipeline(
+            dataset_id=dataset,
+            source="openstreetmap",
+            domain="infrastructure",
+            entity="malha_viaria_osm",
+            reference_period="latest",
+            source_version="geofabrik_latest",
+            ingest_fn=(lambda: next(BRONZE.glob("**/*.osm.pbf"))) if skip_ingest else task_ingest_osm,
+            silver_fn=task_osm_to_silver,
+            gold_fn=task_osm_to_gold,
+            load_fn=task_load_osm,
+            pk_columns=["osm_id"],
+        )
+    else:
+        raise typer.BadParameter(
+            f"Dataset desconhecido: '{dataset}'. "
+            "Suportados: ibge_censo_2022_territorio, inep_censo_escolar, datasus_cnes, osm_malha_viaria"
+        )
+
+    logger.success(f"Execução governada concluída: {result}")
+
+
 @app.command(name="ibge-downloads")
 def run_ibge_downloads(
     skip_ingest: bool = typer.Option(False, help="Pular download Bronze"),
@@ -1306,7 +1403,8 @@ def run_ibge_downloads(
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] not in ["run", "ibge-downloads", "--help", "-h"]:
+    known_cmds = {"run", "ibge-downloads", "sync-catalog", "run-dataset", "--help", "-h"}
+    if len(sys.argv) > 1 and sys.argv[1] not in known_cmds:
         sys.argv.insert(1, "run")
     elif len(sys.argv) == 1:
         sys.argv.append("run")
