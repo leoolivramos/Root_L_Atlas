@@ -21,6 +21,10 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       allowedHosts: true,
       proxy: {
+        '/api/v1': {
+          target: env.VITE_API_BASE_URL || process.env.VITE_API_BASE_URL || 'http://localhost:8000',
+          changeOrigin: true,
+        },
         '/api': {
           target: env.VITE_API_BASE_URL || process.env.VITE_API_BASE_URL || 'http://localhost:8000',
           changeOrigin: true,

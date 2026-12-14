@@ -13,13 +13,27 @@
         </div>
       </div>
 
-      <!-- Barra de Busca Centralizada -->
-      <div class="app-search-area">
+      <!-- Navegação Modular do Atlas Explorer (6 áreas — v2.0) -->
+      <nav class="module-nav" aria-label="Navegação Atlas Explorer">
+        <button
+          v-for="sec in navStore.sections"
+          :key="sec.id"
+          class="module-nav__btn"
+          :class="{ 'module-nav__btn--active': navStore.activeSection === sec.id }"
+          :title="sec.description"
+          @click="navStore.navigateTo(sec.id)"
+        >
+          {{ sec.shortLabel }}
+        </button>
+      </nav>
+
+      <!-- Barra de Busca Centralizada (visível no modo Mapa) -->
+      <div v-if="navStore.activeSection === 'map'" class="app-search-area">
         <SearchBar @select="handleSearchSelect" />
       </div>
 
-      <!-- Ações e Controles Utilitários -->
-      <div class="app-actions">
+      <!-- Ações e Controles Utilitários (visíveis no modo Mapa) -->
+      <div v-if="navStore.activeSection === 'map'" class="app-actions">
         <!-- Seletor de Basemap (Claro / Escuro / OSM) -->
         <div class="basemap-selector" title="Estilo do mapa base">
           <button
@@ -67,18 +81,19 @@
       </div>
     </header>
 
-    <!-- Canvas do Mapa Principal -->
+    <!-- Área Principal: Mapa Territorial ou Módulos Analíticos/IA -->
     <MapCanvas
+      v-show="navStore.activeSection === 'map'"
       class="map-area"
       @feature-click="handleFeatureClick"
       @map-click="handleMapClick"
     >
       <!-- Painel de Camadas (Lateral Esquerda Flutuante) -->
-      <LayerPanel v-if="mapStore.showLayers" />
+      <LayerPanel v-if="mapStore.showLayers && navStore.activeSection === 'map'" />
 
       <!-- Painel de Filtros (Lateral Direita Inferior Flutuante) -->
       <transition name="slide-up">
-        <div v-if="mapStore.showFilters" class="app-filter-wrapper">
+        <div v-if="mapStore.showFilters && navStore.activeSection === 'map'" class="app-filter-wrapper">
           <FilterPanel />
         </div>
       </transition>
@@ -91,8 +106,17 @@
       </transition>
     </MapCanvas>
 
+    <main v-if="navStore.activeSection !== 'map'" class="module-viewport">
+      <OverviewView v-if="navStore.activeSection === 'overview'" />
+      <CatalogView v-else-if="navStore.activeSection === 'catalog'" />
+      <AnalyticsStudioView v-else-if="navStore.activeSection === 'analytics'" />
+      <IntelligenceView v-else-if="navStore.activeSection === 'intelligence'" />
+      <GovernanceView v-else-if="navStore.activeSection === 'governance'" />
+    </main>
+
     <!-- Painel Lateral de Detalhes da Feição Selecionada -->
     <FeatureDetail
+      v-if="navStore.activeSection === 'map'"
       :feature="selectedFeature"
       @close="selectedFeature = null"
     />
@@ -107,12 +131,19 @@ import FilterPanel from '@/components/FilterPanel.vue'
 import FeatureDetail from '@/components/FeatureDetail.vue'
 import SearchBar from '@/components/SearchBar.vue'
 import AtlasIcon from '@/components/AtlasIcon.vue'
+import OverviewView from '@/modules/overview/OverviewView.vue'
+import CatalogView from '@/modules/catalog/CatalogView.vue'
+import AnalyticsStudioView from '@/modules/analytics/AnalyticsStudioView.vue'
+import IntelligenceView from '@/modules/intelligence/IntelligenceView.vue'
+import GovernanceView from '@/modules/governance/GovernanceView.vue'
 import { useMapStore, type BasemapId } from '@/stores/mapStore'
+import { useNavigationStore } from '@/stores/navigationStore'
 import { useRequestsStore } from '@/stores/requestsStore'
 import type { SelectedFeature, LayerId, SearchResult } from '@/types/atlas'
 import type maplibregl from 'maplibre-gl'
 
 const mapStore = useMapStore()
+const navStore = useNavigationStore()
 const requestsStore = useRequestsStore()
 
 const selectedFeature = ref<SelectedFeature | null>(null)
@@ -281,6 +312,49 @@ html, body {
 .app-search-area {
   display: flex;
   justify-content: center;
+}
+
+/* Navegação Modular Atlas Explorer (6 áreas) */
+.module-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  border: 1px solid #e2e8f0;
+  border-radius: 9999px;
+  padding: 3px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+}
+
+.module-nav__btn {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 0.34rem 0.72rem;
+  border-radius: 9999px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.module-nav__btn:hover:not(.module-nav__btn--active) {
+  color: #0f172a;
+  background: #f1f5f9;
+}
+
+.module-nav__btn--active {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.module-viewport {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #f8fafc;
 }
 
 /* Controles e Botões Utilitários */
