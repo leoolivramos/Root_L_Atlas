@@ -65,9 +65,24 @@ class Settings(BaseSettings):
 
     # API
     api_title: str = "RootL Atlas API"
-    api_version: str = "1.0.0"
-    api_description: str = "Plataforma geoespacial de inteligência territorial — Mato Grosso"
+    api_version: str = "2.0.0-alpha.1"
+    api_description: str = (
+        "Plataforma modular de inteligência territorial, engenharia de dados e IA — "
+        "arquitetura nacional com foco inicial em Mato Grosso"
+    )
     log_level: str = "INFO"
+    log_format: str = "text"  # text | json
+
+    # Contratos compartilhados (ADR-006)
+    contracts_dir: str = str(Path(__file__).resolve().parent.parent / "contracts")
+
+    # Atlas Intelligence (OpenAI — somente backend)
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4.1-mini"
+    openai_max_tokens_per_request: int = 2000
+
+    # Observabilidade
+    prometheus_enabled: bool = True
 
     # Limites de segurança
     max_features_geojson: int = 500   # Máximo de feições em resposta GeoJSON

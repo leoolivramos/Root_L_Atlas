@@ -1,9 +1,8 @@
 """
-api/main.py — Aplicação FastAPI Principal do RootL Atlas
+api/main.py — Aplicação FastAPI Principal do RootL Atlas (v2.0)
 """
 from __future__ import annotations
 
-import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -11,16 +10,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse
 from loguru import logger
 
+from app.infrastructure.observability import (
+    CORRELATION_ID_HEADER,
+    CorrelationIdMiddleware,
+    configure_logging,
+)
+from app.interfaces.http.v1_router import v1_router
 from config import settings
 from database import close_db, init_db
-from routers.tiles import router as tiles_router
-from routers.features import router as features_router
-from routers.search import search_router
 from routers.accessibility import router as accessibility_router
+from routers.features import router as features_router
 from routers.metadata import router as metadata_router
+from routers.search import search_router
+from routers.tiles import LAYER_FUNCTIONS, router as tiles_router
 
-logger.remove()
-logger.add(sys.stderr, level=settings.log_level.upper())
+configure_logging(level=settings.log_level, log_format=settings.log_format)
 
 
 @asynccontextmanager
@@ -43,25 +47,36 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_tags=[
+        {"name": "system", "description": "Saúde, versão e diagnóstico da plataforma"},
+        {"name": "datasets", "description": "Catálogo e contratos de datasets (v1)"},
+        {"name": "indicators", "description": "Catálogo formal de indicadores territoriais (v1)"},
+        {"name": "ai", "description": "Atlas Intelligence — ferramentas e conversas"},
         {"name": "tiles", "description": "Mosaicos Vetoriais (MVT) para MapLibre GL"},
         {"name": "features", "description": "Feições GeoJSON individuais"},
         {"name": "metadados", "description": "Catálogo de fontes e linhagem de dados"},
         {"name": "search", "description": "Busca alfanumérica"},
         {"name": "acessibilidade", "description": "Análise de acessibilidade a infraestruturas"},
-        {"name": "saúde", "description": "Verificação da API"},
+        {"name": "saúde", "description": "Verificação legada da API"},
     ],
 )
 
-# CORS
+# Middleware de correlação (ADR-006)
+app.add_middleware(CorrelationIdMiddleware)
+
+# CORS (habilita GET/POST/OPTIONS para /api/v1 analytics, geo e IA)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["GET", "OPTIONS"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
+    expose_headers=[CORRELATION_ID_HEADER],
 )
 
-# Routers
+# API Versionada v1 (ADR-006)
+app.include_router(v1_router)
+
+# Routers legados (mantidos temporariamente para compatibilidade com frontend v1)
 app.include_router(tiles_router)
 app.include_router(features_router)
 app.include_router(metadata_router)
@@ -96,14 +111,13 @@ async def root() -> dict:
     return {
         "name": settings.api_title,
         "version": settings.api_version,
+        "api_v1": "/api/v1/system/info",
         "territory": f"{settings.territory_state} (IBGE {settings.territory_state_ibge_code}) — Brasil",
         "docs": "/docs",
         "health": "/health",
         "layers": {
-            "municipios": "/tiles/municipios/{z}/{x}/{y}",
-            "setores": "/tiles/setores/{z}/{x}/{y}",
-            "escolas": "/tiles/escolas/{z}/{x}/{y}",
-            "saude": "/tiles/saude/{z}/{x}/{y}",
+            layer: f"/tiles/{layer}/{{z}}/{{x}}/{{y}}"
+            for layer in sorted(LAYER_FUNCTIONS.keys())
         },
     }
 
