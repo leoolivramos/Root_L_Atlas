@@ -52,6 +52,8 @@ app = FastAPI(
         {"name": "datasets", "description": "Catálogo, versões e contratos de datasets (v1)"},
         {"name": "ingestion", "description": "Execuções e monitoramento de pipelines (v1)"},
         {"name": "lineage", "description": "Proveniência e qualidade em 3 níveis (v1)"},
+        {"name": "territories", "description": "Hierarquia territorial canônica e perfil municipal (v1)"},
+        {"name": "geospatial", "description": "Consultas espaciais controladas e acessibilidade (v1)"},
         {"name": "indicators", "description": "Catálogo formal de indicadores territoriais (v1)"},
         {"name": "ai", "description": "Atlas Intelligence — ferramentas e conversas"},
         {"name": "tiles", "description": "Mosaicos Vetoriais (MVT) para MapLibre GL"},

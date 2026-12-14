@@ -23,7 +23,9 @@ from app.infrastructure.contracts_loader import (
 )
 from app.infrastructure.observability import get_correlation_id
 from app.interfaces.http.catalog_router import router as catalog_v1_router
+from app.interfaces.http.geo_router import router as geo_v1_router
 from app.interfaces.http.governance_router import router as governance_v1_router
+from app.interfaces.http.territories_router import router as territories_v1_router
 from config import settings
 from database import get_connection
 from routers.accessibility import router as accessibility_router
@@ -34,16 +36,19 @@ from routers.tiles import LAYER_FUNCTIONS, router as tiles_router
 
 v1_router = APIRouter(prefix="/api/v1")
 
-# Sub-routers nativos v2.0 (Catálogo, Ingestão & Linhagem)
+# Sub-routers nativos v2.0 (Catálogo, Ingestão, Linhagem, Territórios e Geo)
 v1_router.include_router(catalog_v1_router)
 v1_router.include_router(governance_v1_router)
+# search_router ANTES de territories_v1_router para que /territories/search não colida com /{territory_id}
+v1_router.include_router(search_router, prefix="/territories")
+v1_router.include_router(territories_v1_router)
+v1_router.include_router(geo_v1_router)
 
 # Sub-routers geoespaciais versionados (compatibilidade progressiva com frontend)
 v1_router.include_router(tiles_router, prefix="/geo")
 v1_router.include_router(features_router, prefix="/geo")
 v1_router.include_router(accessibility_router, prefix="/geo")
 v1_router.include_router(metadata_router, prefix="/catalog")
-v1_router.include_router(search_router, prefix="/territories")
 
 
 @v1_router.get(
